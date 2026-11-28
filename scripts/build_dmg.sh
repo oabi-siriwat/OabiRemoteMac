@@ -20,10 +20,18 @@ trap cleanup EXIT
 cp -R "$APP_PATH" "$TMP_DIR/"
 ln -s /Applications "$TMP_DIR/Applications"
 
-hdiutil create \
-  -volname "$VOLUME_NAME" \
-  -srcfolder "$TMP_DIR" \
-  -ov -format UDZO \
-  "$DMG_PATH"
+# hdiutil sometimes fails with "Resource busy" on CI runners; try a few times.
+for attempt in 1 2 3 4 5; do
+  if hdiutil create \
+    -volname "$VOLUME_NAME" \
+    -srcfolder "$TMP_DIR" \
+    -ov -format UDZO \
+    "$DMG_PATH"; then
+    break
+  fi
+  if [[ "$attempt" == 5 ]]; then exit 1; fi
+  echo "hdiutil failed (attempt $attempt), retrying..." >&2
+  sleep $((attempt * 5))
+done
 
 echo "Created DMG at: $DMG_PATH"
