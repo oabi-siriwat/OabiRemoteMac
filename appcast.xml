@@ -3,21 +3,21 @@
      xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"
      xmlns:dc="http://purl.org/dc/elements/1.1/">
   <channel>
-    <title>VO NVDA Remote Updates</title>
-    <link>https://github.com/oabi-siriwat/OabiRemoteMac/releases/download/v1.0.1/VO_NVDA_Remote.dmg</link>
-    <description>Release feed for VO NVDA Remote</description>
+    <title>Oabi Remote Updates</title>
+    <link>https://github.com/oabi-siriwat/OabiRemoteMac/releases/download/v1.0.1/Oabi_Remote.dmg</link>
+    <description>Release feed for Oabi Remote</description>
     <language>en</language>
     <item>
       <title>Version 1.0.1</title>
-      <pubDate>Sat, 28 Nov 2026 05:23:05 +0000</pubDate>
-      <sparkle:version>3</sparkle:version>
+      <pubDate>Sat, 28 Nov 2026 05:25:25 +0000</pubDate>
+      <sparkle:version>4</sparkle:version>
       <sparkle:shortVersionString>1.0.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <enclosure
-        url="https://github.com/oabi-siriwat/OabiRemoteMac/releases/download/v1.0.1/VO_NVDA_Remote.dmg"
-        length="2583452"
+        url="https://github.com/oabi-siriwat/OabiRemoteMac/releases/download/v1.0.1/Oabi_Remote.dmg"
+        length="4058807"
         type="application/octet-stream"
-        sparkle:edSignature="0BlUGnkQs0emV6g2UJkRoKFp7FhVz3o2OxoJZWbFkpjhO0BGI/SeJVLWDu0e3rT7MM+kSfREkz/RRcYqYfkOAQ==" />
+        sparkle:edSignature="5dnNomPGc885By9JtmosPAHr7wWfTWpLHxGzvTB3swJZ8ZjTNilId0eFoS23mu434spv3xsJK5Reuu1KbD0RDQ==" />
     </item>
   </channel>
 </rss>
