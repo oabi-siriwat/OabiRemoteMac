@@ -112,12 +112,12 @@ public final class RemoteSessionController: ObservableObject {
                 self.handle(event)
             }
         }
-        keyCapture.onKeyEvent = { [weak self] event in self?.forwardCaptured(event) }
-        keyCapture.onCaptureInterrupted = { [weak self] in self?.releaseKeys() }
-        keyCapture.setLocalCommandHandler { [weak self] command in self?.localCommand(command) }
-        globalHotKeyManager.onToggleRequested = { [weak self] in self?.toggleControl() }
+        self.keyCapture.onKeyEvent = { [weak self] event in self?.forwardCaptured(event) }
+        self.keyCapture.onCaptureInterrupted = { [weak self] in self?.releaseKeys() }
+        self.keyCapture.setLocalCommandHandler { [weak self] command in self?.localCommand(command) }
+        self.globalHotKeyManager.onToggleRequested = { [weak self] in self?.toggleControl() }
         updateKeyboardRouting()
-        globalHotKeyManager.register(hotKey: settings.globalToggleHotKey.hotKey)
+        self.globalHotKeyManager.register(hotKey: settings.globalToggleHotKey.hotKey)
     }
 
     deinit { eventTask?.cancel() }
