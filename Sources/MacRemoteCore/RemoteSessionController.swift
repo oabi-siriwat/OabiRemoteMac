@@ -71,23 +71,28 @@ public final class RemoteSessionController: ObservableObject {
 
     public init(
         transport: RemoteTransporting,
-        announcer: AnnouncementPosting = VoiceOverAnnouncementBridge(),
-        textSpeaker: TextSpeaking = SystemTextSpeaker(),
-        soundPlayer: RemoteSoundPlaying = SystemRemoteSoundPlayer(soundDirectories: SystemRemoteSoundPlayer.bundledSoundDirectories),
-        clipboard: ClipboardManaging = SystemClipboardManager(),
-        keyCapture: KeyCaptureManaging = EventTapKeyCapture(),
-        permissionChecker: AccessibilityPermissionChecking = AccessibilityPermissionManager(),
-        globalHotKeyManager: GlobalHotKeyManaging = CarbonGlobalHotKeyManager(),
-        settingsStore: RemoteSettingsStoring = UserDefaultsRemoteSettingsStore()
+        // Defaults are built in the body: main-actor default argument expressions crash
+        // Swift 6.1's SILGen when the init is called from another module.
+        announcer: AnnouncementPosting? = nil,
+        textSpeaker: TextSpeaking? = nil,
+        soundPlayer: RemoteSoundPlaying? = nil,
+        clipboard: ClipboardManaging? = nil,
+        keyCapture: KeyCaptureManaging? = nil,
+        permissionChecker: AccessibilityPermissionChecking? = nil,
+        globalHotKeyManager: GlobalHotKeyManaging? = nil,
+        settingsStore: RemoteSettingsStoring? = nil
     ) {
+        let permissionChecker = permissionChecker ?? AccessibilityPermissionManager()
+        let settingsStore = settingsStore ?? UserDefaultsRemoteSettingsStore()
         self.transport = transport
-        self.announcer = announcer
-        self.textSpeaker = textSpeaker
+        self.announcer = announcer ?? VoiceOverAnnouncementBridge()
+        self.textSpeaker = textSpeaker ?? SystemTextSpeaker()
         self.soundPlayer = soundPlayer
-        self.clipboard = clipboard
-        self.keyCapture = keyCapture
+            ?? SystemRemoteSoundPlayer(soundDirectories: SystemRemoteSoundPlayer.bundledSoundDirectories)
+        self.clipboard = clipboard ?? SystemClipboardManager()
+        self.keyCapture = keyCapture ?? EventTapKeyCapture()
         self.permissionChecker = permissionChecker
-        self.globalHotKeyManager = globalHotKeyManager
+        self.globalHotKeyManager = globalHotKeyManager ?? CarbonGlobalHotKeyManager()
         self.settingsStore = settingsStore
         let settings = settingsStore.load()
         self.settings = settings
