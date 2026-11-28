@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>VO NVDA Remote</string>
+    <string>Oabi Remote</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -13,7 +13,7 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>$(PRODUCT_NAME)</string>
+    <string>Oabi Remote</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -25,7 +25,9 @@
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>VO NVDA Remote uses accessibility features to capture keyboard input for remote control.</string>
+    <string>Oabi Remote uses accessibility features to capture keyboard input for remote control.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Oabi Remote uses the microphone for two-way voice when you turn it on.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>SUAutomaticallyUpdate</key>
@@ -33,8 +35,8 @@
     <key>SUEnableAutomaticChecks</key>
     <true/>
     <key>SUFeedURL</key>
-    <string>https://peetchy.github.io/VoiceOverNVDARemote/appcast.xml</string>
+    <string>$(APPCAST_URL)</string>
     <key>SUPublicEDKey</key>
-    <string>o4kSQqcnk840rhogk/ykxml2YT8eTLIjgm8yw0vL2Uw=</string>
+    <string>$(SPARKLE_PUBLIC_ED_KEY)</string>
 </dict>
 </plist>

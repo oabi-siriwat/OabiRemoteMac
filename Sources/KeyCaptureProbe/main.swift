@@ -14,6 +14,10 @@ private final class ProbeTransport: RemoteTransporting, @unchecked Sendable {
 
     func connect(to configuration: RemoteConnectionConfiguration) async throws {
         onEvent?(.connected)
+        let channel = try configuration.privacy.channel(key: configuration.key)
+        onEvent?(.message(.init(message: .channelJoined(.init(channel: channel, clients: [
+            .init(id: 1, connectionType: .slave),
+        ])))))
     }
 
     func send(_ envelope: RemoteEnvelope) async throws {
@@ -51,7 +55,7 @@ private final class ProbeDelegate: NSObject, NSApplicationDelegate {
 
         Task { @MainActor in
             controller.setKeyCaptureScope(.application)
-            await controller.connect(host: "localhost", key: "probe")
+            await controller.connect(key: "probe", privacy: .legacy)
             try? await Task.sleep(nanoseconds: 200_000_000)
             controller.toggleControl()
             try? await Task.sleep(nanoseconds: 200_000_000)

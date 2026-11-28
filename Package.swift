@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "vo-nvda-remote",
+    name: "oabi-remote",
     platforms: [
         .macOS(.v14),
     ],
@@ -10,7 +10,7 @@ let package = Package(
         .library(name: "RemoteProtocol", targets: ["RemoteProtocol"]),
         .library(name: "MacRemoteCore", targets: ["MacRemoteCore"]),
         .library(name: "WindowsCompanionContract", targets: ["WindowsCompanionContract"]),
-        .executable(name: "VONVDARemote", targets: ["VONVDARemote"]),
+        .executable(name: "OabiRemote", targets: ["OabiRemote"]),
         .executable(name: "RelayProbe", targets: ["RelayProbe"]),
         .executable(name: "KeyCaptureProbe", targets: ["KeyCaptureProbe"]),
     ],
@@ -25,12 +25,31 @@ let package = Package(
             name: "WindowsCompanionContract",
             dependencies: ["RemoteProtocol"]
         ),
+        // Opus 1.5.2 portable floating-point sources, with no SIMD or optional DNN.
+        .target(
+            name: "COpus",
+            exclude: ["COPYING", "AUTHORS"],
+            publicHeadersPath: "include",
+            cSettings: [
+                .headerSearchPath("celt"),
+                .headerSearchPath("silk"),
+                .headerSearchPath("silk/float"),
+                .headerSearchPath("src"),
+                .headerSearchPath("dnn"),
+                .define("OPUS_BUILD"),
+                .define("VAR_ARRAYS"),
+                .define("HAVE_LRINT"),
+                .define("HAVE_LRINTF"),
+                .define("ENABLE_HARDENING"),
+                .define("PACKAGE_VERSION", to: "\"1.5.2\""),
+            ]
+        ),
         .target(
             name: "MacRemoteCore",
-            dependencies: ["RemoteProtocol", "WindowsCompanionContract"]
+            dependencies: ["RemoteProtocol", "WindowsCompanionContract", "COpus"]
         ),
         .executableTarget(
-            name: "VONVDARemote",
+            name: "OabiRemote",
             dependencies: [
                 "MacRemoteCore",
                 .product(name: "Sparkle", package: "Sparkle"),

@@ -18,9 +18,9 @@ cat > "$APPCAST_PATH" <<EOF
      xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"
      xmlns:dc="http://purl.org/dc/elements/1.1/">
   <channel>
-    <title>VO NVDA Remote Updates</title>
+    <title>Oabi Remote Updates</title>
     <link>${APPCAST_URL}</link>
-    <description>Release feed for VO NVDA Remote</description>
+    <description>Release feed for Oabi Remote</description>
     <language>en</language>
     <item>
       <title>Version ${APPCAST_VERSION}</title>

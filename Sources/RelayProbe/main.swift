@@ -3,17 +3,17 @@ import MacRemoteCore
 
 @main
 struct RelayProbe {
+    @MainActor
     static func main() async {
-        let arguments = CommandLine.arguments
-        let host = arguments.dropFirst().first ?? "nvdaremote.com"
-        guard let key = arguments.dropFirst(2).first else {
-            print("usage: RelayProbe <host> <session-key> [port]")
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        guard let key = arguments.first,
+              let privacy = OabiPrivacy(rawValue: arguments.dropFirst().first ?? "control") else {
+            print("usage: RelayProbe <key> [control|normal|mic|files|legacy]")
             exit(2)
         }
-        let port = UInt16(arguments.dropFirst(3).first ?? "6837") ?? 6837
 
         let controller = RemoteSessionController(transport: NVDAProtocolTransport())
-        await controller.connect(host: host, port: port, key: key)
+        await controller.connect(key: key, privacy: privacy)
         try? await Task.sleep(nanoseconds: 2_000_000_000)
 
         print("phase=\(controller.snapshot.phase)")

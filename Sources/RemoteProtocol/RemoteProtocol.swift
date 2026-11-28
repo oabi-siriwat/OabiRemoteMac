@@ -42,6 +42,25 @@ public struct RemoteClientDescriptor: Codable, Equatable, Identifiable, Sendable
         self.id = id
         self.connectionType = connectionType
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case connectionType = "connection_type"
+        case previousConnectionType = "connectionType"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        id = try fields.decode(Int.self, forKey: .id)
+        connectionType = try fields.decodeIfPresent(RemoteRole.self, forKey: .connectionType)
+            ?? fields.decode(RemoteRole.self, forKey: .previousConnectionType)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(id, forKey: .id)
+        try fields.encode(connectionType, forKey: .connectionType)
+    }
 }
 
 public struct ProtocolVersionPayload: Codable, Equatable, Sendable {
@@ -168,7 +187,11 @@ extension JSONValue: Codable {
         case let .string(value):
             try container.encode(value)
         case let .number(value):
-            try container.encode(value)
+            if let integer = Int(exactly: value) {
+                try container.encode(integer)
+            } else {
+                try container.encode(value)
+            }
         case let .bool(value):
             try container.encode(value)
         case let .object(value):
@@ -242,7 +265,16 @@ public struct MotdPayload: Codable, Equatable, Sendable {
     }
 }
 
+public enum OabiMessageType: String, Sendable {
+    case privacy = "oabi_privacy"
+    case transferBusy = "oabi_transfer_busy"
+    case fileOffer = "oabi_file_offer"
+    case fileReply = "oabi_file_reply"
+    case fileReady = "oabi_file_ready"
+}
+
 public enum RemoteMessage: Equatable, Sendable {
+    case oabi(OabiMessageType, [String: JSONValue])
     case protocolVersion(ProtocolVersionPayload)
     case join(JoinPayload)
     case channelJoined(ChannelJoinedPayload)
@@ -326,6 +358,13 @@ extension RemoteEnvelope: Codable {
         let type = try container.decode(String.self, forKey: .type)
         let origin = try container.decodeIfPresent(Int.self, forKey: .origin)
         self.origin = origin
+        if let oabiType = OabiMessageType(rawValue: type) {
+            var fields = try decoder.singleValueContainer().decode([String: JSONValue].self)
+            fields.removeValue(forKey: "type")
+            fields.removeValue(forKey: "origin")
+            self.message = .oabi(oabiType, fields)
+            return
+        }
         switch type {
         case RemoteMessageType.protocolVersion.rawValue:
             self.message = .protocolVersion(.init(version: try container.decode(Int.self, forKey: .version)))
@@ -342,7 +381,8 @@ extension RemoteEnvelope: Codable {
         case RemoteMessageType.clientJoined.rawValue:
             self.message = .clientJoined(.init(client: try container.decode(RemoteClientDescriptor.self, forKey: .client)))
         case RemoteMessageType.clientLeft.rawValue:
-            let clientID = try container.decodeIfPresent(Int.self, forKey: .clientID)
+            let descriptor = try? container.decode(RemoteClientDescriptor.self, forKey: .client)
+            let clientID = try descriptor?.id ?? container.decodeIfPresent(Int.self, forKey: .clientID)
                 ?? container.decodeIfPresent(Int.self, forKey: .userID)
                 ?? container.decodeIfPresent(Int.self, forKey: .client)
             guard let clientID else {
@@ -422,8 +462,18 @@ extension RemoteEnvelope: Codable {
     }
 
     public func encode(to encoder: any Encoder) throws {
+        if case let .oabi(type, fields) = message {
+            var packet = fields
+            packet["type"] = .string(type.rawValue)
+            packet["origin"] = origin.map { .number(Double($0)) }
+            var encoder = encoder.singleValueContainer()
+            try encoder.encode(packet)
+            return
+        }
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch message {
+        case let .oabi(type, _):
+            try container.encode(type.rawValue, forKey: .type)
         case .protocolVersion:
             try container.encode(RemoteMessageType.protocolVersion.rawValue, forKey: .type)
         case .join:
@@ -540,7 +590,7 @@ extension RemoteEnvelope: Codable {
             try container.encode(payload.message, forKey: .message)
         case .nvdaNotConnected:
             break
-        case .unsupported:
+        case .unsupported, .oabi:
             break
         }
     }
@@ -600,14 +650,15 @@ extension RemoteEnvelope {
         case RemoteMessageType.clientJoined.rawValue:
             message = .clientJoined(.init(client: anyClientDescriptor(dictionary["client"]) ?? .init(id: anyInt(dictionary["user_id"]) ?? -1, connectionType: .slave)))
         case RemoteMessageType.clientLeft.rawValue:
-            let clientID = anyInt(dictionary["client_id"]) ?? anyInt(dictionary["user_id"]) ?? anyInt(dictionary["client"]) ?? -1
+            let clientID = (dictionary["client"] as? [String: Any]).flatMap { anyInt($0["id"]) }
+                ?? anyInt(dictionary["client_id"]) ?? anyInt(dictionary["user_id"]) ?? anyInt(dictionary["client"]) ?? -1
             message = .clientLeft(.init(clientID: clientID))
         case RemoteMessageType.generateKey.rawValue:
             message = .generateKey(anyString(dictionary["key"]))
         case RemoteMessageType.key.rawValue:
             message = .key(.init(
-                vkCode: UInt16(anyInt(dictionary["vk_code"]) ?? 0),
-                scanCode: anyInt(dictionary["scan_code"]).map(UInt16.init),
+                vkCode: UInt16(exactly: anyInt(dictionary["vk_code"]) ?? 0) ?? 0,
+                scanCode: anyInt(dictionary["scan_code"]).flatMap { UInt16(exactly: $0) },
                 extended: anyBool(dictionary["extended"]) ?? false,
                 pressed: anyBool(dictionary["pressed"]) ?? false
             ))
@@ -622,8 +673,8 @@ extension RemoteEnvelope {
             message = .tone(
                 hz: anyDouble(dictionary["hz"]) ?? 0,
                 length: anyDouble(dictionary["length"]) ?? 0,
-                left: anyDouble(dictionary["left"]) ?? 0,
-                right: anyDouble(dictionary["right"]) ?? 0
+                left: anyDouble(dictionary["left"]) ?? 50,
+                right: anyDouble(dictionary["right"]) ?? 50
             )
         case RemoteMessageType.wave.rawValue:
             message = .wave(

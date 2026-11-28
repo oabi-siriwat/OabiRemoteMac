@@ -1,72 +1,9 @@
-# GitHub Releases
+# Build and release on GitHub Actions
 
-## Public downloads
+The **Build macOS app** workflow runs on push or manual dispatch. It uses `macos-15` and Xcode 16.4 to build SwiftPM targets, run XCTest, package a universal app and upload `Oabi_Remote.zip`. The ZIP contains `Oabi Remote.app`.
 
-This repository is configured to publish public release assets through GitHub Releases:
+The **Release** workflow runs for a tag such as `v1.0.1` or a manual dispatch with that version. It builds `Oabi_Remote.dmg`, publishes it to the repository’s GitHub Releases, and commits the matching `appcast.xml` to `gh-pages`. Configure GitHub Pages for the root of the `gh-pages` branch. The workflow derives the feed and download URLs from the current repository.
 
-- `VO_NVDA_Remote.dmg`
-- `appcast.xml` on GitHub Pages
-- older GitHub releases are removed when a new release is published
+For Developer ID signing, make the configured certificate available on the runner and set `CODESIGN_IDENTITY`. To notarize, also set `APPLE_ID`, `TEAM_ID`, and `APP_PASSWORD`.
 
-## Triggering a release
-
-Push a tag like:
-
-```bash
-git tag v1.0.1
-git push origin v1.0.1
-```
-
-Or run the `Release` workflow manually from GitHub Actions using `workflow_dispatch`.
-
-## Required repository settings
-
-Enable GitHub Pages:
-
-- Source: `Deploy from a branch`
-- Branch: `gh-pages`
-- Folder: `/ (root)`
-
-## Optional secrets
-
-If you want signed and notarized public releases, add these repository secrets:
-
-- `CODESIGN_IDENTITY`
-- `APPLE_ID`
-- `TEAM_ID`
-- `APP_PASSWORD`
-- `SPARKLE_PRIVATE_ED_KEY`
-
-Add this repository variable for in-app Sparkle verification:
-
-- `SPARKLE_PUBLIC_ED_KEY`
-
-If those secrets are absent, the workflow still publishes unsigned public release assets and an appcast.
-Those unsigned assets are useful for internal testing, but macOS Gatekeeper on a different machine may still block them until you add Developer ID signing and notarization secrets.
-
-## Xcode project
-
-The repository now includes an Xcode app project generated from [project.yml](/Users/itsawatbanlawanich/projects/vo-remote-desktop/vo-nvda-remote/project.yml). Use:
-
-```bash
-./scripts/generate_xcode_project.sh
-./scripts/archive_xcode_app.sh
-```
-
-If you want `xcodebuild` to ask Apple for signing assets, run:
-
-```bash
-ALLOW_PROVISIONING_UPDATES=1 ./scripts/archive_xcode_app.sh
-```
-
-On this machine, command-line automatic signing is still blocked because `xcodebuild` reports `No Account for Team "9P4236SF25"` even though the source project and unsigned archive path now work.
-
-## Appcast URL
-
-The workflow publishes:
-
-```text
-https://peetchy.github.io/VoiceOverNVDARemote/appcast.xml
-```
-
-If the repository owner or repository name changes, update the `APPCAST_URL` in `.github/workflows/release.yml`.
+For signed Sparkle updates, set repository variable `SPARKLE_PUBLIC_ED_KEY` and matching secret `SPARKLE_PRIVATE_ED_KEY`. Run `./scripts/generate_sparkle_keys.sh` to create keys for a new publisher. Keep the private key outside the repository and reuse the pair across releases so installed apps can verify later updates.

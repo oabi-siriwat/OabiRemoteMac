@@ -22,16 +22,79 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: settingsStore
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
-        transport.emit(.message(.init(message: .channelJoined(.init(
-            channel: "room",
-            clients: [.init(id: 1, connectionType: .slave)]
-        )))))
+        await controller.connect(using: sampleConfiguration())
         await settle()
 
         XCTAssertEqual(controller.snapshot.phase, .connected)
         XCTAssertEqual(controller.snapshot.peers.count, 1)
-        XCTAssertEqual(transport.sentMessages.count, 2)
+        let expectedRoom = try OabiPrivacy.control.channel(key: "room")
+        XCTAssertEqual(transport.sentMessages.map(\.message), [
+            .protocolVersion(.init(version: 2)),
+            .join(.init(channel: expectedRoom, connectionType: .master)),
+            .setBrailleInfo(name: "noBraille", numCells: 0),
+            .oabi(.privacy, ["privacy": .string("control")]),
+        ])
+    }
+
+    @MainActor
+    func testRejectsAnExistingControllerOnFirstJoin() async {
+        let transport = MockTransport(clients: [.init(id: 41, connectionType: .master)])
+        let controller = makeController(transport: transport, keyCapture: MockKeyCapture())
+
+        await controller.connect(using: sampleConfiguration())
+        await settle()
+
+        XCTAssertNil(controller.activeConfiguration)
+        if case let .message(_, title, text) = controller.dialog {
+            XCTAssertEqual(title, OabiText.get("error_title"))
+            XCTAssertEqual(text, OabiText.get("key_in_use"))
+        } else {
+            XCTFail("The occupied key should show an error")
+        }
+        XCTAssertFalse(transport.sentMessages.contains {
+            if case .oabi(.privacy, _) = $0.message { return true }
+            return false
+        })
+    }
+
+    @MainActor
+    func testPrivacyRequiresAKnownPeerAndControlsFiles() async {
+        let transport = MockTransport()
+        let controller = makeController(transport: transport, keyCapture: MockKeyCapture())
+        await controller.connect(key: "room", privacy: .normal)
+        await settle()
+        XCTAssertFalse(controller.micOn)
+        XCTAssertFalse(controller.filesAvailable)
+
+        transport.emit(.message(.init(origin: 99, message: .oabi(.privacy, ["privacy": .string("files")]))))
+        await settle()
+        XCTAssertFalse(controller.filesAvailable)
+        transport.emit(.message(.init(origin: 1, message: .oabi(.privacy, ["privacy": .string("files")]))))
+        await settle()
+        XCTAssertTrue(controller.filesAvailable)
+        XCTAssertFalse(controller.micAvailable)
+        XCTAssertTrue(controller.snapshot.eventLog.contains { $0.message == OabiText.get("connection_privacy", OabiPrivacy.files.label) })
+
+        transport.emit(.message(.init(message: .clientLeft(.init(clientID: 1)))))
+        await settle()
+        XCTAssertEqual(controller.effectivePrivacy, .control)
+        XCTAssertFalse(controller.filesAvailable)
+    }
+
+    @MainActor
+    func testEmptyKeyShowsAndroidErrorAndBytesAreCountedExactly() async {
+        let transport = MockTransport()
+        let controller = makeController(transport: transport, keyCapture: MockKeyCapture())
+        await controller.connect(key: "")
+        XCTAssertTrue(transport.sentMessages.isEmpty)
+        if case let .message(_, title, text) = controller.dialog {
+            XCTAssertEqual(title, OabiText.get("error_title"))
+            XCTAssertEqual(text, OabiText.get("key_empty"))
+        } else {
+            XCTFail("The empty key should show an error")
+        }
+        XCTAssertNil(RemoteSessionController.keyError(String(repeating: "é", count: 64)))
+        XCTAssertEqual(RemoteSessionController.keyError(String(repeating: "é", count: 65)), "key_too_long")
     }
 
     @MainActor
@@ -54,12 +117,13 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: settingsStore
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
+        await settle()
         transport.emit(.message(.init(message: .speak(.init(sequence: [.text("focused on desktop")], priority: "high")))))
         await settle()
 
         XCTAssertEqual(controller.snapshot.latestAnnouncement, "focused on desktop")
-        XCTAssertEqual(announcer.messages, ["focused on desktop"])
+        XCTAssertEqual(announcer.messages, [OabiText.get("connecting"), OabiText.get("connected"), "focused on desktop"])
         XCTAssertTrue(textSpeaker.messages.isEmpty)
     }
 
@@ -80,12 +144,13 @@ final class MacRemoteCoreTests: XCTestCase {
         )
 
         controller.setSpeechOutputMode(.tts)
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
+        await settle()
         transport.emit(.message(.init(message: .speak(.init(sequence: [.text("run dialog")], priority: "high")))))
         await settle()
 
         XCTAssertEqual(controller.snapshot.speechOutputMode, .tts)
-        XCTAssertEqual(textSpeaker.messages, ["run dialog"])
+        XCTAssertEqual(textSpeaker.messages, [OabiText.get("connecting"), OabiText.get("connected"), "run dialog"])
         XCTAssertTrue(announcer.messages.isEmpty)
     }
 
@@ -107,7 +172,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: settingsStore
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         await controller.pushClipboard()
         transport.emit(.message(.init(message: .setClipboardText(.init(text: "from windows")))))
@@ -132,7 +197,8 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
+        await settle()
         transport.emit(.message(.init(message: .speak(.init(sequence: [.text("open start menu")], priority: "high")))))
         await settle()
         controller.copyLatestTextToClipboard()
@@ -157,7 +223,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: settingsStore
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         keyCapture.emit(.init(vkCode: 0x41, scanCode: 0, pressed: true))
@@ -189,7 +255,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: settingsStore
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         keyCapture.emit(.init(vkCode: 0x7B, scanCode: 0x58, pressed: true))
@@ -219,7 +285,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: settingsStore
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
 
@@ -271,7 +337,7 @@ final class MacRemoteCoreTests: XCTestCase {
         )
 
         controller.setKeyCaptureScope(.application)
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         await settle()
@@ -298,7 +364,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: settingsStore
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         hotKeyManager.trigger()
         await settle()
@@ -372,15 +438,15 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         await settle()
         controller.toggleControl()
         await settle()
 
-        XCTAssertTrue(announcer.messages.contains("Controlling remote machine"))
-        XCTAssertTrue(announcer.messages.contains("Controlling local machine"))
+        XCTAssertTrue(announcer.messages.contains(OabiText.get("controlling")))
+        XCTAssertTrue(announcer.messages.contains(OabiText.get("mac_controlling_local")))
     }
 
     @MainActor
@@ -420,7 +486,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         keyCapture.emit(.init(vkCode: 0xA2, scanCode: 0x1D, pressed: true))
@@ -500,7 +566,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         keyCapture.emit(.init(vkCode: 0xC0, scanCode: 0x29, pressed: true, isToggleHotKey: true))
@@ -530,7 +596,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         keyCapture.emit(.init(vkCode: 0xA4, scanCode: 0x38, pressed: true))
@@ -568,7 +634,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         keyCapture.emit(.init(vkCode: 0xA2, scanCode: 0x1D, pressed: true))
@@ -602,7 +668,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         keyCapture.emit(.init(vkCode: 0x5B, scanCode: 0x5B, extended: true, pressed: true))
@@ -636,7 +702,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         keyCapture.emit(.init(vkCode: 0xA0, scanCode: 0x2A, pressed: true))
@@ -670,7 +736,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         keyCapture.emit(.init(vkCode: 0xA2, scanCode: 0x1D, pressed: true))
@@ -708,7 +774,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         keyCapture.emit(.init(vkCode: 0xA4, scanCode: 0x38, pressed: true))
@@ -819,7 +885,7 @@ final class MacRemoteCoreTests: XCTestCase {
         let keyCapture = MockKeyCapture()
         let controller = makeController(transport: transport, keyCapture: keyCapture)
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         keyCapture.emit(controlKey.pressedEvent)
@@ -847,7 +913,7 @@ final class MacRemoteCoreTests: XCTestCase {
         let keyCapture = MockKeyCapture()
         let controller = makeController(transport: transport, keyCapture: keyCapture)
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         let stopsBefore = keyCapture.stopCallCount
@@ -856,7 +922,7 @@ final class MacRemoteCoreTests: XCTestCase {
 
         XCTAssertGreaterThan(keyCapture.stopCallCount, stopsBefore)
         XCTAssertFalse(controller.snapshot.keyCaptureActive)
-        XCTAssertEqual(controller.snapshot.phase, .failed("Connection reset"))
+        XCTAssertEqual(controller.snapshot.phase, .reconnecting)
     }
 
     @MainActor
@@ -865,11 +931,12 @@ final class MacRemoteCoreTests: XCTestCase {
         keyCapture.isPhysicalCapsLockAvailable = false
         let controller = makeController(transport: MockTransport(), keyCapture: keyCapture)
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        controller.setNVDAKey(.capsLock)
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
 
-        XCTAssertTrue(controller.snapshot.eventLog.contains { $0.message.contains("Input Monitoring") })
+        XCTAssertTrue(controller.snapshot.eventLog.contains { $0.message == OabiText.get("mac_input_monitoring_needed") })
     }
 
     func testModifierTrackerReleasesLeftShiftWhileRightShiftHeld() {
@@ -918,7 +985,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         keyCapture.emit(.init(vkCode: 0x14, scanCode: 0x3A, pressed: true))
@@ -948,27 +1015,30 @@ final class MacRemoteCoreTests: XCTestCase {
         let soundPlayer = MockSoundPlayer()
         let controller = makeController(transport: transport, keyCapture: MockKeyCapture(), soundPlayer: soundPlayer)
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         transport.emit(.message(.init(message: .wave(fileName: #"C:\Program Files\NVDA\waves\focusMode.wav"#, asynchronous: true))))
         transport.emit(.message(.init(message: .tone(hz: 880, length: 40, left: 50, right: 50))))
         await settle()
 
-        XCTAssertEqual(soundPlayer.waves, ["focusMode"])
+        XCTAssertEqual(soundPlayer.waves, ["Oabi/connected", "focusMode"])
         XCTAssertEqual(soundPlayer.tones.count, 1)
         XCTAssertEqual(soundPlayer.tones.first?.hz, 880)
         XCTAssertEqual(soundPlayer.tones.first?.length, 40)
     }
 
     @MainActor
-    func testSessionEventsPlayNVDARemoteCues() async throws {
-        let transport = MockTransport()
+    func testSessionEventsPlayOabiCues() async throws {
+        let transport = MockTransport(clients: [])
         let soundPlayer = MockSoundPlayer()
         let controller = makeController(transport: transport, keyCapture: MockKeyCapture(), soundPlayer: soundPlayer)
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
-        transport.emit(.message(.init(message: .channelJoined(.init(channel: "room", clients: [])))))
+        XCTAssertFalse(transport.sentMessages.contains {
+            if case .oabi(.privacy, _) = $0.message { return true }
+            return false
+        })
         transport.emit(.message(.init(message: .clientJoined(.init(client: .init(id: 7, connectionType: .slave))))))
         transport.emit(.message(.init(message: .setClipboardText(.init(text: "from windows")))))
         transport.emit(.message(.init(message: .clientLeft(.init(clientID: 7)))))
@@ -978,7 +1048,7 @@ final class MacRemoteCoreTests: XCTestCase {
         transport.emit(.disconnected(nil))
         await settle()
 
-        XCTAssertEqual(soundPlayer.waves, ["connected", "controlling", "clipboardReceive", "disconnected", "disconnected"])
+        XCTAssertEqual(soundPlayer.waves, ["Oabi/connected", "Oabi/peerJoined", "Oabi/clipboardReceived", "Oabi/peerLeft", "Oabi/disconnected"])
     }
 
     @MainActor
@@ -987,14 +1057,14 @@ final class MacRemoteCoreTests: XCTestCase {
         let soundPlayer = MockSoundPlayer()
         let controller = makeController(transport: transport, keyCapture: MockKeyCapture(), soundPlayer: soundPlayer)
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         transport.emit(.disconnected("Connection reset"))
         transport.emit(.disconnected("Connection reset"))
         await settle()
 
-        XCTAssertEqual(soundPlayer.waves, ["disconnected"])
-        XCTAssertEqual(controller.snapshot.phase, .failed("Connection reset"))
+        XCTAssertEqual(soundPlayer.waves, ["Oabi/connected", "Oabi/disconnected"])
+        XCTAssertEqual(controller.snapshot.phase, .reconnecting)
     }
 
     @MainActor
@@ -1010,21 +1080,17 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         transport.emit(.decodeFailure("Protocol decode failed: missing field"))
         await settle()
 
         XCTAssertEqual(controller.snapshot.phase, .connected)
-        XCTAssertTrue(controller.snapshot.eventLog.contains { $0.message.contains("Protocol decode failed") })
+        XCTAssertTrue(controller.snapshot.eventLog.contains { $0.message == OabiText.get("mac_decode_error") })
     }
 
-    private func sampleConfiguration(role: RemoteRole) -> RemoteConnectionConfiguration {
-        RemoteConnectionConfiguration(
-            host: "localhost",
-            port: 6837,
-            key: "room"
-        )
+    private func sampleConfiguration() -> RemoteConnectionConfiguration {
+        .init(key: "room")
     }
 
     @MainActor
@@ -1089,7 +1155,7 @@ final class MacRemoteCoreTests: XCTestCase {
         let keyCapture = MockKeyCapture()
         let controller = makeController(transport: transport, keyCapture: keyCapture)
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         for event in events {
@@ -1119,7 +1185,7 @@ final class MacRemoteCoreTests: XCTestCase {
             settingsStore: MockSettingsStore()
         )
 
-        await controller.connect(using: sampleConfiguration(role: .master))
+        await controller.connect(using: sampleConfiguration())
         await settle()
         controller.toggleControl()
         for event in events {
@@ -1396,7 +1462,12 @@ private let nvdaDesktopGestureCorpus: [DocumentedNVDAGesture] = [
 private final class MockTransport: RemoteTransporting, @unchecked Sendable {
     var onEvent: (@Sendable (TransportEvent) -> Void)?
     private let lock = NSLock()
+    private let clients: [RemoteClientDescriptor]
     private var storage: [RemoteEnvelope] = []
+
+    init(clients: [RemoteClientDescriptor] = [.init(id: 1, connectionType: .slave)]) {
+        self.clients = clients
+    }
 
     var sentMessages: [RemoteEnvelope] {
         lock.withLock { storage }
@@ -1409,6 +1480,9 @@ private final class MockTransport: RemoteTransporting, @unchecked Sendable {
     func send(_ envelope: RemoteEnvelope) async throws {
         lock.withLock {
             storage.append(envelope)
+        }
+        if case let .join(payload) = envelope.message {
+            emit(.message(.init(message: .channelJoined(.init(channel: payload.channel, clients: clients)))))
         }
     }
 
@@ -1560,7 +1634,8 @@ private final class MockTextSpeaker: TextSpeaking {
     }
 }
 
-private final class MockClipboard: ClipboardManaging, @unchecked Sendable {
+@MainActor
+private final class MockClipboard: ClipboardManaging {
     var value: String?
 
     init(value: String? = nil) {

@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_PATH="${1:-$ROOT_DIR/dist/VO NVDA Remote.app}"
-ZIP_PATH="$ROOT_DIR/dist/VO_NVDA_Remote.zip"
+APP_PATH="${1:-$ROOT_DIR/dist/Oabi Remote.app}"
+ZIP_PATH="$ROOT_DIR/dist/Oabi_Remote.zip"
 
 if [[ ! -d "$APP_PATH" ]]; then
   echo "App not found at: $APP_PATH" >&2

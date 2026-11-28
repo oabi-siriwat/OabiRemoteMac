@@ -1,65 +1,11 @@
-# VO NVDA Remote MVP
+# Oabi Remote architecture
 
-## ขอบเขต MVP
+The macOS client connects as an NVDA Remote v2 master. `NVDAProtocolTransport` opens TLS to `oabi.net:6837` using Network.framework’s hostname and trust checks. `RemoteSessionController` handles room state, peer presence, privacy, key forwarding, speech, clipboard and reconnect on the main actor. Relay send and receive operations are ordered on a serial queue. A network failure clears local held keys and closes the capture tap. The Oabi NVDA peer releases keys from a controller when the relay reports its departure.
 
-- macOS utility app สำหรับเชื่อมต่อผ่าน raw TCP over TLS ไปยัง `nvdaremote` relay
-- ใช้ NVDA Remote protocol v2 โดยตรงในโหมด `control another machine`
-- ไม่รองรับการเปิดเครื่อง mac ให้ถูกควบคุมจากภายนอก
-- รองรับ presence, keyboard forwarding, clipboard sync และ map ข้อความ speech เป็น VoiceOver announcement
+`OabiWire.swift` contains room derivation, file and voice AES-GCM formats, RAS1 packet parsing, the silence gate and jitter state. `RemoteProtocol` serializes NVDA packets and the Oabi privacy and file coordination messages. The legacy option sends the raw channel key for interoperability with NVDA Remote Access.
 
-## Architecture
+`OabiVoiceDirection` negotiates one TCP and UDP session per direction. Each direction owns its Network.framework connections, Opus state and audio engine on a serial queue. The microphone tap converts device PCM to mono 48 kHz Int16 and transfers copied samples to the direction’s queue.
 
-- `RemoteProtocol`: shared protocol/data model และ serializer
-- `WindowsCompanionContract`: contract ที่ฝั่ง Windows add-on ต้อง implement เพื่อ map จาก NVDA event ภายในออกมาเป็น protocol กลาง
-- `MacRemoteCore`: transport abstraction, state machine, clipboard/announcement bridge
-- `VONVDARemote`: SwiftUI app shell
+`OabiFileJobs` coordinates reservations, offers, consent, cancellation and progress on the main actor. `OabiFileTransfer` exchanges bounded chunks with the HTTPS transfer service and encrypts or authenticates each record. Downloads are held in a temporary file in Downloads until all records authenticate. The final name is published with an exclusive filesystem operation.
 
-## Module แยกฝั่ง mac / windows
-
-- ฝั่ง mac ใช้ `MacRemoteCore` + `VONVDARemote`
-- ฝั่ง windows ใช้ `WindowsCompanionContract` เป็น interface boundary สำหรับ add-on ในอนาคต
-
-## Protocol Model
-
-- `protocol_version`
-- `join`
-- `channel_joined`
-- `client_joined`
-- `client_left`
-- `key`
-- `speak`
-- `cancel`
-- `pause_speech`
-- `tone`
-- `wave`
-- `set_clipboard_text`
-- `ping`
-- `error`
-
-## Event Flow
-
-1. mac app เปิด TLS socket ไปยัง relay
-2. เมื่อ socket connected จะส่ง `protocol_version`
-3. app ส่ง `join` พร้อม channel key และ `connection_type=master`
-4. relay/companion ตอบ `channel_joined`
-5. ถ้าฝั่ง Windows ส่ง `speak` จะถูกสกัดเฉพาะ text แล้ว post ผ่าน `NSAccessibility` ให้ VoiceOver อ่าน
-6. ถ้าฝั่ง mac อยู่ใน controlling mode จะส่ง `key`
-
-## Data Structure
-
-- `RemoteEnvelope` เป็น root message
-- payload แยก typed struct ต่อ message ตาม NVDA Remote
-- `RemoteSessionSnapshot` เป็น state สำหรับ UI
-
-## Acceptance Criteria
-
-- โปรเจกต์ build ได้ด้วย `swift build`
-- protocol serializer/deserializer ผ่าน unit tests
-- state machine เปลี่ยน phase ได้ถูกต้องตาม connect/join/announcement/disconnect flow
-- clipboard sync อัปเดต local pasteboard abstraction ได้
-
-## Risk และ Roadmap
-
-- keyboard mapping ยังเป็น virtual key payload ระดับพื้นฐาน
-- speech command ของ NVDA ที่ไม่ใช่ text ยังไม่ถูก map เป็น announcement เชิง semantics
-- phase ถัดไปควรเพิ่ม braille rendering จริง, key capture แบบ global, และ certificate fingerprint trust management
+`OabiRemote` is the SwiftUI app. `MacRemoteCore.swift` contains the retained AppKit bridges, event tap, HID Caps Lock capture and keyboard mapping. The wire tests are in `Tests/MacRemoteCoreTests/OabiWireTests.swift`.

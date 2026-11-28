@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-APP_NAME="VO NVDA Remote"
-EXECUTABLE_NAME="VONVDARemote"
+APP_NAME="Oabi Remote"
+EXECUTABLE_NAME="OabiRemote"
 APP_VERSION="${APP_VERSION:-1.0.1}"
 APP_BUILD="${APP_BUILD:-1}"
 APPCAST_URL="${APPCAST_URL:-}"
@@ -15,8 +15,11 @@ CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 FRAMEWORKS_DIR="$CONTENTS_DIR/Frameworks"
 
-swift build -c release --product "$EXECUTABLE_NAME"
-BUILD_DIR="$(swift build -c release --show-bin-path)"
+ARCHITECTURES=(--arch arm64 --arch x86_64)
+swift build "${ARCHITECTURES[@]}" -c release --product "$EXECUTABLE_NAME" \
+  -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' \
+  -Xlinker -headerpad_max_install_names
+BUILD_DIR="$(swift build "${ARCHITECTURES[@]}" -c release --show-bin-path)"
 
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR"
@@ -26,14 +29,30 @@ cp "$BUILD_DIR/$EXECUTABLE_NAME" "$MACOS_DIR/$EXECUTABLE_NAME"
 
 # NVDA wave files played for remote sound cues (browse/focus mode and others).
 mkdir -p "$CONTENTS_DIR/Resources"
-cp -R "$ROOT_DIR/Sources/VONVDARemote/Sounds" "$CONTENTS_DIR/Resources/"
+cp -R "$ROOT_DIR/Sources/OabiRemote/Sounds" "$CONTENTS_DIR/Resources/"
+cp -R "$ROOT_DIR/XcodeSupport/Localization/." "$CONTENTS_DIR/Resources/"
 
-if [[ -d "$BUILD_DIR/Sparkle.framework" ]]; then
-  cp -R "$BUILD_DIR/Sparkle.framework" "$FRAMEWORKS_DIR/"
+SPARKLE="$BUILD_DIR/Sparkle.framework"
+if [[ ! -d "$SPARKLE" ]]; then
+  SPARKLE="$(find "$ROOT_DIR/.build/artifacts" -path '*/macos-arm64_x86_64/Sparkle.framework' -print -quit)"
 fi
+if [[ ! -d "$SPARKLE" ]]; then
+  echo "Sparkle.framework was not found in the build or binary artifacts." >&2
+  exit 1
+fi
+cp -R "$SPARKLE" "$FRAMEWORKS_DIR/"
 
-# SwiftPM's executable does not carry the app-style framework runpath by default.
-install_name_tool -add_rpath "@executable_path/../Frameworks" "$MACOS_DIR/$EXECUTABLE_NAME" 2>/dev/null || true
+# Ensure the relocated executable loads Sparkle from the app bundle.
+if ! otool -l "$MACOS_DIR/$EXECUTABLE_NAME" | awk '
+  /cmd LC_RPATH/ { rpath = 1; next }
+  rpath && /path / {
+    if ($2 == "@executable_path/../Frameworks") found = 1
+    rpath = 0
+  }
+  END { exit !found }'
+then
+  install_name_tool -add_rpath "@executable_path/../Frameworks" "$MACOS_DIR/$EXECUTABLE_NAME"
+fi
 
 cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -43,13 +62,13 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>VONVDARemote</string>
+    <string>OabiRemote</string>
     <key>CFBundleIdentifier</key>
-    <string>com.vo-nvda-remote.app</string>
+    <string>net.oabi.oabiremote.mac</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>VO NVDA Remote</string>
+    <string>Oabi Remote</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -59,9 +78,11 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>VO NVDA Remote uses accessibility features to capture keyboard input for remote control.</string>
+    <string>Oabi Remote uses accessibility features to capture keyboard input for remote control.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Oabi Remote uses the microphone for two-way voice when you turn it on.</string>
     <key>NSHumanReadableCopyright</key>
-    <string>VO NVDA Remote</string>
+    <string>Oabi Remote</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>
@@ -84,7 +105,8 @@ touch "$CONTENTS_DIR/PkgInfo"
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 
 # Produce a valid bundle signature even when no Developer ID certificate is configured.
-codesign --force --deep --sign - "$APP_DIR"
+codesign --force --deep --sign - "$FRAMEWORKS_DIR/Sparkle.framework"
+codesign --force --sign - --entitlements "$ROOT_DIR/XcodeSupport/OabiRemote.entitlements" "$APP_DIR"
 codesign --verify --deep --strict --verbose=2 "$APP_DIR"
 
 echo "Created app bundle at: $APP_DIR"

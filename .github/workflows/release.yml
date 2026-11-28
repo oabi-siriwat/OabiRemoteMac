@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (example: 0.1.0)"
+        description: "Release version (example: 1.0.1)"
         required: true
         default: "1.0.1"
 
@@ -18,127 +18,111 @@ jobs:
   release:
     runs-on: macos-15
     env:
-      APP_NAME: VO NVDA Remote
-      BUNDLE_ID: com.vo-nvda-remote.app
-      APPCAST_URL: https://peetchy.github.io/VoiceOverNVDARemote/appcast.xml
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      REPOSITORY: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Resolve version
+      - name: Resolve version and feed URL
         id: version
         shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           else
-            VERSION="${{ github.event.inputs.version }}"
+            VERSION="$REQUESTED_VERSION"
           fi
-          BUILD_NUMBER="${{ github.run_number }}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "build=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          OWNER="$(printf '%s' "${REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]')"
+          REPO="${REPOSITORY#*/}"
+          FEED="https://$OWNER.github.io/$REPO/appcast.xml"
+          if [[ "$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')" == "$OWNER.github.io" ]]; then
+            FEED="https://$OWNER.github.io/appcast.xml"
+          fi
+          {
+            echo "version=$VERSION"
+            echo "build=$GITHUB_RUN_NUMBER"
+            echo "feed=$FEED"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build app bundle
-        shell: bash
         env:
-          SPARKLE_PUBLIC_ED_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY || '' }}
-        run: |
-          APP_VERSION="${{ steps.version.outputs.version }}" \
-          APP_BUILD="${{ steps.version.outputs.build }}" \
-          APPCAST_URL="$APPCAST_URL" \
-          SPARKLE_PUBLIC_ED_KEY="$SPARKLE_PUBLIC_ED_KEY" \
-          ./scripts/build_app.sh
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          APP_BUILD: ${{ steps.version.outputs.build }}
+          APPCAST_URL: ${{ steps.version.outputs.feed }}
+          SPARKLE_PUBLIC_ED_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
+        run: ./scripts/build_app.sh
 
       - name: Sign app when certificate is available
-        shell: bash
+        if: env.CODESIGN_IDENTITY != ''
         env:
-          CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY || '' }}
-        run: |
-          if [[ -z "$CODESIGN_IDENTITY" ]]; then
-            echo "Skipping signing; CODESIGN_IDENTITY is not configured"
-            exit 0
-          fi
-          ./scripts/sign_app.sh
+          CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY }}
+        run: ./scripts/sign_app.sh
 
       - name: Notarize app when Apple credentials are available
-        shell: bash
         env:
-          CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY || '' }}
-          APPLE_ID: ${{ secrets.APPLE_ID || '' }}
-          TEAM_ID: ${{ secrets.TEAM_ID || '' }}
-          APP_PASSWORD: ${{ secrets.APP_PASSWORD || '' }}
+          CODESIGN_IDENTITY: ${{ secrets.CODESIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
         run: |
-          if [[ -z "$CODESIGN_IDENTITY" || -z "$APPLE_ID" || -z "$TEAM_ID" || -z "$APP_PASSWORD" ]]; then
-            echo "Skipping notarization; Apple signing credentials are not fully configured"
-            exit 0
+          if [[ -n "$CODESIGN_IDENTITY" && -n "$APPLE_ID" && -n "$TEAM_ID" && -n "$APP_PASSWORD" ]]; then
+            ./scripts/notarize_app.sh
           fi
-          ./scripts/notarize_app.sh
 
       - name: Build DMG
-        shell: bash
         run: ./scripts/build_dmg.sh
 
-      - name: Publish GitHub release
-        id: publish
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: VO NVDA Remote ${{ steps.version.outputs.version }}
-          draft: false
-          prerelease: false
-          files: |
-            dist/VO_NVDA_Remote.dmg
-
-      - name: Remove previous releases
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CURRENT_TAG: v${{ steps.version.outputs.version }}
-        run: |
-          gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r tag; do
-            if [[ -n "$tag" && "$tag" != "$CURRENT_TAG" ]]; then
-              gh release delete "$tag" --yes --cleanup-tag || true
-            fi
-          done
-
-      - name: Install Sparkle signing dependency
-        shell: bash
-        run: python3 -m pip install --user --break-system-packages cryptography
-
       - name: Generate appcast
-        shell: bash
         env:
           APPCAST_VERSION: ${{ steps.version.outputs.version }}
           APPCAST_BUILD: ${{ steps.version.outputs.build }}
-          APPCAST_URL: https://github.com/${{ github.repository }}/releases/download/v${{ steps.version.outputs.version }}/VO_NVDA_Remote.dmg
-          SPARKLE_PRIVATE_ED_KEY: ${{ secrets.SPARKLE_PRIVATE_ED_KEY || '' }}
+          APPCAST_URL: https://github.com/${{ github.repository }}/releases/download/v${{ steps.version.outputs.version }}/Oabi_Remote.dmg
+          SPARKLE_PRIVATE_ED_KEY: ${{ secrets.SPARKLE_PRIVATE_ED_KEY }}
+          SPARKLE_PUBLIC_ED_KEY: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
         run: |
-          APPCAST_LENGTH="$(stat -f%z dist/VO_NVDA_Remote.dmg)"
-          export APPCAST_LENGTH
-          if [[ -n "$SPARKLE_PRIVATE_ED_KEY" ]]; then
-            APPCAST_SIGNATURE="$(./scripts/sign_sparkle_update.sh dist/VO_NVDA_Remote.dmg)"
+          if [[ -n "$SPARKLE_PUBLIC_ED_KEY" || -n "$SPARKLE_PRIVATE_ED_KEY" ]]; then
+            [[ -n "$SPARKLE_PUBLIC_ED_KEY" && -n "$SPARKLE_PRIVATE_ED_KEY" ]]
+            python3 -m venv "$RUNNER_TEMP/sparkle"
+            source "$RUNNER_TEMP/sparkle/bin/activate"
+            python3 -m pip install cryptography
+            APPCAST_SIGNATURE="$(./scripts/sign_sparkle_update.sh dist/Oabi_Remote.dmg)"
             export APPCAST_SIGNATURE
           fi
+          APPCAST_LENGTH="$(stat -f%z dist/Oabi_Remote.dmg)"
+          export APPCAST_LENGTH
           ./scripts/generate_appcast.sh
 
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Oabi Remote ${{ steps.version.outputs.version }}
+          files: dist/Oabi_Remote.dmg
+
       - name: Publish appcast to GitHub Pages branch
-        shell: bash
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          TMP_DIR="$(mktemp -d)"
-          git worktree add "$TMP_DIR" gh-pages || (
-            git fetch origin gh-pages:gh-pages || true
-            git worktree add -B gh-pages "$TMP_DIR" origin/gh-pages || git worktree add -B gh-pages "$TMP_DIR"
-          )
-          cp dist/appcast.xml "$TMP_DIR/appcast.xml"
-          cd "$TMP_DIR"
+          PAGES_DIR="$(mktemp -d)"
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null; then
+            git fetch origin refs/heads/gh-pages
+            git worktree add --detach "$PAGES_DIR" FETCH_HEAD
+          else
+            [[ "$?" == 2 ]]
+            git worktree add --detach "$PAGES_DIR"
+            git -C "$PAGES_DIR" switch --orphan gh-pages
+          fi
+          cp dist/appcast.xml "$PAGES_DIR/appcast.xml"
+          cd "$PAGES_DIR"
           touch .nojekyll
           git add appcast.xml .nojekyll
-          if git diff --cached --quiet; then
-            echo "No appcast changes to publish"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Publish appcast for v${{ steps.version.outputs.version }}"
-          git push origin HEAD:gh-pages
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Publish appcast for v$APP_VERSION"
+          git push origin HEAD:refs/heads/gh-pages

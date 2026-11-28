@@ -1,0 +1,28 @@
+name: Build macOS app
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build
+      - run: swift test
+      - run: ./scripts/build_app.sh
+      - name: Package the universal app
+        run: |
+          lipo -verify_arch arm64 x86_64 "dist/Oabi Remote.app/Contents/MacOS/OabiRemote"
+          ditto -c -k --sequesterRsrc --keepParent "dist/Oabi Remote.app" dist/Oabi_Remote.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Oabi-Remote-macOS
+          path: dist/Oabi_Remote.zip
+          if-no-files-found: error

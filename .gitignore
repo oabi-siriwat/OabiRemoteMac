@@ -30,6 +30,8 @@ dist/
 DerivedData/
 *.xcworkspace
 *.xcodeproj
+!/OabiRemote.xcodeproj/
+!/OabiRemote.xcodeproj/project.xcworkspace/
 
 # Secrets and signing material (this repository is public)
 keys/

@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROJECT_PATH="$ROOT_DIR/VONVDARemote.xcodeproj"
-SCHEME="${SCHEME:-VONVDARemoteApp}"
+PROJECT_PATH="$ROOT_DIR/OabiRemote.xcodeproj"
+SCHEME="${SCHEME:-OabiRemoteApp}"
 DESTINATION="${DESTINATION:-platform=macOS}"
 
 "$ROOT_DIR/scripts/generate_xcode_project.sh"

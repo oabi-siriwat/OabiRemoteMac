@@ -5,27 +5,26 @@ import AVFoundation
 import CoreGraphics
 import Foundation
 @preconcurrency import IOKit.hid
-import Network
 import RemoteProtocol
 
 public struct RemoteConnectionConfiguration: Equatable, Sendable {
-    public var host: String
-    public var port: UInt16
-    public var key: String
+    public let key: String
+    public let privacy: OabiPrivacy
+    public var host: String { "oabi.net" }
+    public var port: UInt16 { 6837 }
 
-    public init(host: String, port: UInt16 = 6837, key: String) {
-        self.host = host
-        self.port = port
+    public init(key: String, privacy: OabiPrivacy = .control) {
         self.key = key
+        self.privacy = privacy
     }
 }
 
 public enum RemoteSessionPhase: Equatable, Sendable {
     case idle
     case connecting
+    case reconnecting
     case connected
     case controlling
-    case failed(String)
 }
 
 public enum KeyCaptureScope: String, CaseIterable, Codable, Equatable, Sendable {
@@ -134,23 +133,23 @@ public enum RemoteModifierTarget: String, CaseIterable, Codable, Equatable, Send
     public var displayName: String {
         switch self {
         case .leftControl:
-            "Left Ctrl"
+            OabiText.mac("Left Ctrl", "Ctrl ซ้าย")
         case .rightControl:
-            "Right Ctrl"
+            OabiText.mac("Right Ctrl", "Ctrl ขวา")
         case .leftAlt:
-            "Left Alt"
+            OabiText.mac("Left Alt", "Alt ซ้าย")
         case .rightAlt:
-            "Right Alt"
+            OabiText.mac("Right Alt", "Alt ขวา")
         case .leftShift:
-            "Left Shift"
+            OabiText.mac("Left Shift", "Shift ซ้าย")
         case .rightShift:
-            "Right Shift"
+            OabiText.mac("Right Shift", "Shift ขวา")
         case .leftWindows:
-            "Left Windows"
+            OabiText.mac("Left Windows", "Windows ซ้าย")
         case .rightWindows:
-            "Right Windows"
+            OabiText.mac("Right Windows", "Windows ขวา")
         case .application:
-            "Application"
+            OabiText.mac("Application", "เมนูแอปพลิเคชัน")
         }
     }
 
@@ -281,16 +280,31 @@ extension RemoteModifierMapping: Codable {
     }
 }
 
+public enum OabiNVDAKey: String, CaseIterable, Codable, Sendable {
+    case insert, capsLock
+
+    public var label: String { OabiText.get(self == .insert ? "insert_key" : "caps_key") }
+    var macCode: CGKeyCode { self == .insert ? 114 : 57 }
+    var windowsCode: UInt16 { self == .insert ? 0x2D : 0x14 }
+}
+
+public enum OabiLocalCommand: Sendable {
+    case control, mic, file, clipboard, mute, sas, disconnect
+}
+
 public struct KeyboardRoutingConfiguration: Equatable, Sendable {
     public var toggleHotKey: ToggleHotKey
     public var modifierMapping: RemoteModifierMapping
+    public var nvdaKey: OabiNVDAKey
 
     public init(
         toggleHotKey: ToggleHotKey = GlobalToggleHotKeyOption.controlShiftCommandR.hotKey,
-        modifierMapping: RemoteModifierMapping = .default
+        modifierMapping: RemoteModifierMapping = .default,
+        nvdaKey: OabiNVDAKey = .insert
     ) {
         self.toggleHotKey = toggleHotKey
         self.modifierMapping = modifierMapping
+        self.nvdaKey = nvdaKey
     }
 }
 
@@ -303,7 +317,7 @@ public enum SpeechOutputMode: String, CaseIterable, Codable, Equatable, Sendable
         case .voiceOver:
             "VoiceOver"
         case .tts:
-            "TTS"
+            OabiText.mac("TTS", "ระบบสังเคราะห์เสียงพูด (TTS)")
         }
     }
 }
@@ -313,17 +327,20 @@ public struct RemoteAppSettings: Equatable, Sendable {
     public var globalToggleHotKey: GlobalToggleHotKeyOption
     public var modifierMapping: RemoteModifierMapping
     public var speechOutputMode: SpeechOutputMode
+    public var nvdaKey: OabiNVDAKey
 
     public init(
         keyCaptureScope: KeyCaptureScope = .session,
         globalToggleHotKey: GlobalToggleHotKeyOption = .controlShiftCommandR,
         modifierMapping: RemoteModifierMapping = .default,
-        speechOutputMode: SpeechOutputMode = .voiceOver
+        speechOutputMode: SpeechOutputMode = .voiceOver,
+        nvdaKey: OabiNVDAKey = .insert
     ) {
         self.keyCaptureScope = keyCaptureScope
         self.globalToggleHotKey = globalToggleHotKey
         self.modifierMapping = modifierMapping
         self.speechOutputMode = speechOutputMode
+        self.nvdaKey = nvdaKey
     }
 }
 
@@ -333,6 +350,7 @@ extension RemoteAppSettings: Codable {
         case globalToggleHotKey
         case modifierMapping
         case speechOutputMode
+        case nvdaKey
     }
 
     public init(from decoder: Decoder) throws {
@@ -341,7 +359,8 @@ extension RemoteAppSettings: Codable {
             keyCaptureScope: try container.decodeIfPresent(KeyCaptureScope.self, forKey: .keyCaptureScope) ?? .session,
             globalToggleHotKey: try container.decodeIfPresent(GlobalToggleHotKeyOption.self, forKey: .globalToggleHotKey) ?? .controlShiftCommandR,
             modifierMapping: try container.decodeIfPresent(RemoteModifierMapping.self, forKey: .modifierMapping) ?? .default,
-            speechOutputMode: try container.decodeIfPresent(SpeechOutputMode.self, forKey: .speechOutputMode) ?? .voiceOver
+            speechOutputMode: try container.decodeIfPresent(SpeechOutputMode.self, forKey: .speechOutputMode) ?? .voiceOver,
+            nvdaKey: try container.decodeIfPresent(OabiNVDAKey.self, forKey: .nvdaKey) ?? .insert
         )
     }
 
@@ -351,6 +370,7 @@ extension RemoteAppSettings: Codable {
         try container.encode(globalToggleHotKey, forKey: .globalToggleHotKey)
         try container.encode(modifierMapping, forKey: .modifierMapping)
         try container.encode(speechOutputMode, forKey: .speechOutputMode)
+        try container.encode(nvdaKey, forKey: .nvdaKey)
     }
 }
 
@@ -409,6 +429,7 @@ public struct RemoteSessionSnapshot: Equatable, Sendable {
 public enum TransportEvent: Sendable {
     case connected
     case disconnected(String?)
+    case tlsFailure
     case message(RemoteEnvelope)
     case decodeFailure(String)
 }
@@ -428,15 +449,21 @@ public protocol AnnouncementPosting: Sendable {
 public protocol TextSpeaking: AnyObject {
     func speak(_ text: String)
     func stop()
+    func pause(_ paused: Bool)
 }
 
-/// NVDA sound cues, named after the wave files in NVDA's `waves` folder.
+public extension TextSpeaking {
+    func pause(_ paused: Bool) {}
+}
+
+/// Oabi session cues and existing NVDA error cue, named after the wave files in NVDA's `waves` folder.
 public enum RemoteSoundCue: String, CaseIterable, Sendable {
-    case connected
-    case disconnected
-    case controlling
-    case clipboardPush
-    case clipboardReceive
+    case connected = "Oabi/connected"
+    case disconnected = "Oabi/disconnected"
+    case peerJoined = "Oabi/peerJoined"
+    case peerLeft = "Oabi/peerLeft"
+    case clipboardPush = "Oabi/clipboardSent"
+    case clipboardReceive = "Oabi/clipboardReceived"
     case error
 }
 
@@ -446,10 +473,18 @@ public protocol RemoteSoundPlaying: AnyObject {
     /// no matching sound is available locally.
     @discardableResult
     func playWave(named name: String) -> Bool
+    func playCue(named name: String)
     /// Plays a beep like NVDA's `tones.beep`; `left`/`right` are 0-100 volumes.
     func playTone(hz: Double, lengthMilliseconds: Double, left: Double, right: Double)
+    func stopRemoteSounds()
 }
 
+public extension RemoteSoundPlaying {
+    func playCue(named name: String) { playWave(named: name) }
+    func stopRemoteSounds() {}
+}
+
+@MainActor
 public protocol ClipboardManaging: Sendable {
     func currentString() -> String?
     func setString(_ string: String)
@@ -480,11 +515,6 @@ public struct CapturedKeyEvent: Equatable, Sendable {
     }
 }
 
-private struct ActiveRemoteKey: Hashable, Sendable {
-    let vkCode: UInt16
-    let extended: Bool
-}
-
 @MainActor
 public protocol KeyCaptureManaging: AnyObject {
     var onKeyEvent: ((CapturedKeyEvent) -> Void)? { get set }
@@ -497,6 +527,13 @@ public protocol KeyCaptureManaging: AnyObject {
     func start(scope: KeyCaptureScope) -> Bool
     func stop()
     func updateKeyboardRouting(_ configuration: KeyboardRoutingConfiguration)
+    func enableLocalCommands(_ enabled: Bool)
+    func setLocalCommandHandler(_ handler: @escaping (OabiLocalCommand) -> Void)
+}
+
+public extension KeyCaptureManaging {
+    func enableLocalCommands(_ enabled: Bool) {}
+    func setLocalCommandHandler(_ handler: @escaping (OabiLocalCommand) -> Void) {}
 }
 
 @MainActor
@@ -544,6 +581,7 @@ public final class SystemRemoteSoundPlayer: RemoteSoundPlaying {
     private let soundDirectories: [URL]
     private var waveURLs: [String: URL]?
     private var wavePlayer: AVAudioPlayer?
+    private var cuePlayer: AVAudioPlayer?
     private let toneEngine = AVAudioEngine()
     private let toneNode = AVAudioPlayerNode()
     private let toneFormat = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
@@ -574,8 +612,20 @@ public final class SystemRemoteSoundPlayer: RemoteSoundPlaying {
         return wavePlayer?.play() ?? false
     }
 
+    public func playCue(named name: String) {
+        guard let url = availableWaves()[name.lowercased()] else { return }
+        cuePlayer?.stop()
+        cuePlayer = try? AVAudioPlayer(contentsOf: url)
+        cuePlayer?.play()
+    }
+
+    public func stopRemoteSounds() {
+        wavePlayer?.stop()
+        toneNode.stop()
+    }
+
     public func playTone(hz: Double, lengthMilliseconds: Double, left: Double, right: Double) {
-        guard hz > 0, lengthMilliseconds > 0, prepareToneEngine() else { return }
+        guard (1...20_000).contains(hz), (1...5_000).contains(lengthMilliseconds), prepareToneEngine() else { return }
         let sampleRate = toneFormat.sampleRate
         let frameCount = AVAudioFrameCount(sampleRate * lengthMilliseconds / 1000)
         guard frameCount > 0,
@@ -620,6 +670,11 @@ public final class SystemRemoteSoundPlayer: RemoteSoundPlaying {
         if let waveURLs { return waveURLs }
         var found: [String: URL] = [:]
         for directory in soundDirectories {
+            let oabi = directory.appendingPathComponent("Oabi", isDirectory: true)
+            let cues = (try? FileManager.default.contentsOfDirectory(at: oabi, includingPropertiesForKeys: nil)) ?? []
+            for file in cues where file.pathExtension.lowercased() == "wav" {
+                found["oabi/" + file.deletingPathExtension().lastPathComponent.lowercased()] = file
+            }
             let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
             for file in files where file.pathExtension.lowercased() == "wav" {
                 let key = file.deletingPathExtension().lastPathComponent.lowercased()
@@ -640,9 +695,14 @@ public final class SystemTextSpeaker: TextSpeaking {
     public init() {}
 
     public func speak(_ text: String) {
-        synthesizer.stopSpeaking(at: .immediate)
         let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = AVSpeechSynthesisVoice(language: Locale.preferredLanguages.first ?? "en")
         synthesizer.speak(utterance)
+    }
+
+    public func pause(_ paused: Bool) {
+        if paused { synthesizer.pauseSpeaking(at: .immediate) }
+        else { synthesizer.continueSpeaking() }
     }
 
     public func stop() {
@@ -670,6 +730,25 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
     public var isPhysicalCapsLockAvailable: Bool { capsLockHIDManager != nil }
 
     private var scope: KeyCaptureScope?
+    private var commandsEnabled = false
+    private var localCommand: ((OabiLocalCommand) -> Void)?
+    private var held: Set<CGKeyCode> = []
+    private var consumed: Set<CGKeyCode> = []
+    private var deferred: [PendingModifier] = []
+    private var forwardedModifiers: [CGKeyCode: UInt16] = [:]
+    private var lastFlags: UInt64 = 0
+    private var idleCapsLockState: Bool?
+
+    private struct PendingModifier {
+        let physical: CGKeyCode
+        let mapped: UInt16
+        var presses: Int
+    }
+
+    private static let commands: [CGKeyCode: OabiLocalCommand] = [
+        48: .control, 46: .mic, 3: .file, 119: .clipboard, 115: .mute,
+        117: .sas, 121: .disconnect,
+    ]
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var capsLockHIDManager: IOHIDManager?
@@ -685,10 +764,10 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
     public init() {}
 
     public func start(scope: KeyCaptureScope) -> Bool {
-        stop()
+        removeMonitors()
         self.scope = scope
         initialCapsLockState = CapsLockLockState.current()
-        startCapsLockHIDMonitor()
+        if capsLockHIDManager == nil { startCapsLockHIDMonitor(prompt: true) }
         let started: Bool
         switch scope {
         case .application:
@@ -753,7 +832,46 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
     }
 
     public func stop() {
-        stopCapsLockHIDMonitor()
+        removeMonitors()
+        restoreLocalCapsLockState()
+        scope = nil
+        initialCapsLockState = nil
+        consumed.formUnion(held)
+        deferred.removeAll()
+        forwardedModifiers.removeAll()
+        if commandsEnabled {
+            _ = startLocalMonitor()
+            if keyboardRouting.nvdaKey == .capsLock {
+                idleCapsLockState = CapsLockLockState.current()
+            } else {
+                stopCapsLockHIDMonitor()
+                held.remove(Self.capsLockKeyCode)
+                consumed.remove(Self.capsLockKeyCode)
+            }
+        } else {
+            stopCapsLockHIDMonitor()
+            resetPhysicalKeys()
+        }
+    }
+
+    public func setLocalCommandHandler(_ handler: @escaping (OabiLocalCommand) -> Void) {
+        localCommand = handler
+    }
+
+    public func enableLocalCommands(_ enabled: Bool) {
+        commandsEnabled = enabled
+        if enabled && scope == nil {
+            _ = startLocalMonitor()
+            if keyboardRouting.nvdaKey == .capsLock && capsLockHIDManager == nil {
+                idleCapsLockState = CapsLockLockState.current()
+                startCapsLockHIDMonitor(prompt: true)
+            }
+        } else if !enabled && scope == nil {
+            stop()
+        }
+    }
+
+    private func removeMonitors() {
         if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
@@ -766,23 +884,37 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
         if let resignActiveObserver {
             NotificationCenter.default.removeObserver(resignActiveObserver)
         }
-        restoreLocalCapsLockState()
         runLoopSource = nil
         eventTap = nil
         self.localMonitor = nil
         resignActiveObserver = nil
-        scope = nil
-        modifierTracker.reset()
-        lastHIDCapsLockPressed = nil
-        initialCapsLockState = nil
     }
 
     public func updateKeyboardRouting(_ configuration: KeyboardRoutingConfiguration) {
+        let changed = keyboardRouting.nvdaKey != configuration.nvdaKey
         keyboardRouting = configuration
+        if changed && commandsEnabled && scope == nil {
+            if configuration.nvdaKey == .capsLock && capsLockHIDManager == nil {
+                idleCapsLockState = CapsLockLockState.current()
+                startCapsLockHIDMonitor(prompt: true)
+            } else if configuration.nvdaKey != .capsLock {
+                stopCapsLockHIDMonitor()
+            }
+        }
+    }
+
+    private func resetPhysicalKeys() {
+        held.removeAll()
+        consumed.removeAll()
+        deferred.removeAll()
+        forwardedModifiers.removeAll()
+        modifierTracker.reset()
+        lastHIDCapsLockPressed = nil
+        lastFlags = 0
     }
 
     private func interruptCapture() {
-        modifierTracker.reset()
+        resetPhysicalKeys()
         onCaptureInterrupted?()
     }
 
@@ -819,6 +951,7 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
     /// event should be swallowed locally.
     private func process(keyCode: CGKeyCode, kind: KeyEventKind?, flags: UInt64, eventTime: TimeInterval) -> Bool {
         guard let kind else { return false }
+        lastFlags = flags
         if keyCode == Self.capsLockKeyCode, kind == .flagsChanged {
             return processCapsLockFlagsChanged(eventTime: eventTime)
         }
@@ -839,16 +972,78 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
         }
         let isToggleHotKey = kind != .flagsChanged
             && keyboardRouting.toggleHotKey.matches(keyCode: UInt16(keyCode), modifiers: CGEventFlags(rawValue: flags))
-        emit(vkCode: mappedKey, pressed: pressed, isToggleHotKey: isToggleHotKey, eventTime: eventTime)
+        return route(physical: keyCode, mapped: mappedKey, pressed: pressed,
+                     flags: flags, isToggleHotKey: isToggleHotKey, time: eventTime)
+    }
+
+    private func isShortcutModifier(_ code: CGKeyCode) -> Bool {
+        code == keyboardRouting.nvdaKey.macCode || code == 58 || code == 61
+    }
+
+    private func route(physical: CGKeyCode, mapped: UInt16, pressed: Bool,
+                       flags: UInt64, isToggleHotKey: Bool, time: TimeInterval) -> Bool {
+        let wasHeld = held.contains(physical)
+        if pressed { held.insert(physical) } else { held.remove(physical) }
+        if consumed.contains(physical) {
+            if !pressed { consumed.remove(physical) }
+            return true
+        }
+
+        let modifiers = CGEventFlags(rawValue: flags)
+        let alt = modifiers.contains(.maskAlternate) || held.contains(58) || held.contains(61)
+        let extra = !modifiers.intersection([.maskControl, .maskShift, .maskCommand]).isEmpty
+        if commandsEnabled, pressed, !wasHeld, alt, !extra,
+           held.contains(keyboardRouting.nvdaKey.macCode),
+           let command = Self.commands[physical] {
+            consumed.insert(physical)
+            if scope == nil, keyboardRouting.nvdaKey == .capsLock, let idleCapsLockState {
+                CapsLockLockState.set(idleCapsLockState)
+            }
+            for code in held.filter({ isShortcutModifier($0) }) {
+                consumed.insert(code)
+                deferred.removeAll { $0.physical == code }
+                if let key = forwardedModifiers.removeValue(forKey: code) {
+                    emit(vkCode: key, pressed: false, isToggleHotKey: false, eventTime: time)
+                }
+            }
+            Task { [weak self] in
+                if let self, self.commandsEnabled { self.localCommand?(command) }
+            }
+            return true
+        }
+
+        guard scope != nil else { return false }
+        if commandsEnabled, isShortcutModifier(physical), pressed, forwardedModifiers[physical] == nil {
+            if let index = deferred.firstIndex(where: { $0.physical == physical }) {
+                deferred[index].presses += 1
+            } else {
+                deferred.append(.init(physical: physical, mapped: mapped, presses: 1))
+            }
+            return true
+        }
+        if pressed || deferred.contains(where: { $0.physical == physical }) { flushModifiers(time: time) }
+        if !pressed { forwardedModifiers.removeValue(forKey: physical) }
+        emit(vkCode: mapped, pressed: pressed, isToggleHotKey: isToggleHotKey, eventTime: time)
         return true
+    }
+
+    private func flushModifiers(time: TimeInterval) {
+        for modifier in deferred {
+            forwardedModifiers[modifier.physical] = modifier.mapped
+            for _ in 0..<modifier.presses {
+                emit(vkCode: modifier.mapped, pressed: true, isToggleHotKey: false, eventTime: time)
+            }
+        }
+        deferred.removeAll(keepingCapacity: true)
     }
 
     private func processCapsLockFlagsChanged(eventTime: TimeInterval) -> Bool {
         // The HID monitor reports the real press and release; the flagsChanged
         // event only reflects the local lock toggle, so swallow it.
         if capsLockHIDManager != nil {
-            return true
+            return scope != nil || consumed.contains(Self.capsLockKeyCode)
         }
+        guard scope != nil else { return false }
         // Without Input Monitoring access macOS only reports a lock toggle per
         // press, so the best we can do is a standalone NVDA key tap.
         guard let mappedKey = MacVirtualKeyMapper.windowsVirtualKey(for: Self.capsLockKeyCode, modifierMapping: keyboardRouting.modifierMapping) else {
@@ -870,7 +1065,7 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
         ))
     }
 
-    private func startCapsLockHIDMonitor() {
+    private func startCapsLockHIDMonitor(prompt: Bool) {
         stopCapsLockHIDMonitor()
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
 
@@ -890,7 +1085,7 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
             IOHIDManagerRegisterInputValueCallback(manager, nil, nil)
             IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
             // Reading physical Caps Lock press/release needs Input Monitoring access.
-            _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
+            if prompt { _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) }
             return
         }
 
@@ -903,6 +1098,7 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
         IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
         IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
         capsLockHIDManager = nil
+        lastHIDCapsLockPressed = nil
     }
 
     private func createHIDMatchingDictionary(usagePage: Int, usage: Int) -> CFDictionary {
@@ -927,16 +1123,24 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
             // Caps Lock belongs to the remote NVDA key while controlling, so undo
             // the lock toggle macOS applied locally.
             restoreLocalCapsLockState()
+            if scope == nil {
+                if consumed.contains(Self.capsLockKeyCode), let idleCapsLockState {
+                    CapsLockLockState.set(idleCapsLockState)
+                } else {
+                    idleCapsLockState = CapsLockLockState.current()
+                }
+            }
         }
 
         // The HID monitor is global; in app-only scope only forward while focused.
-        if scope == .application, !NSApp.isActive {
+        if scope != .session, NSApp?.isActive != true {
             return
         }
         guard let mappedKey = MacVirtualKeyMapper.windowsVirtualKey(for: Self.capsLockKeyCode, modifierMapping: keyboardRouting.modifierMapping) else {
             return
         }
-        emit(vkCode: mappedKey, pressed: pressed, isToggleHotKey: false, eventTime: ProcessInfo.processInfo.systemUptime)
+        _ = route(physical: Self.capsLockKeyCode, mapped: mappedKey, pressed: pressed, flags: lastFlags,
+                  isToggleHotKey: false, time: ProcessInfo.processInfo.systemUptime)
     }
 
     private func restoreLocalCapsLockState() {
@@ -1156,7 +1360,7 @@ enum MacVirtualKeyMapper {
         79: 0x7C, 80: 0x7D, 81: 0x6C, 82: 0x60, 83: 0x61, 84: 0x62, 85: 0x63, 86: 0x64,
         87: 0x65, 88: 0x66, 89: 0x67, 91: 0x68, 92: 0x69, 96: 0x74,
         97: 0x75, 98: 0x76, 99: 0x72, 100: 0x77, 101: 0x78, 103: 0x7A,
-        109: 0x79, 111: 0x7B, 115: 0x24, 116: 0x21, 117: 0x2E, 118: 0x73, 119: 0x23,
+        109: 0x79, 111: 0x7B, 114: 0x2D, 115: 0x24, 116: 0x21, 117: 0x2E, 118: 0x73, 119: 0x23,
         120: 0x71, 121: 0x22, 122: 0x70, 123: 0x25, 124: 0x27, 125: 0x28,
         126: 0x26
     ]
@@ -1164,7 +1368,7 @@ enum MacVirtualKeyMapper {
     private static let windowsScanCodes: [UInt16: UInt16] = [
         0x08: 0x0E, 0x09: 0x0F, 0x0D: 0x1C, 0x14: 0x3A, 0x1B: 0x01, 0x20: 0x39,
         0x21: 0x49, 0x22: 0x51, 0x23: 0x4F, 0x24: 0x47, 0x25: 0x4B, 0x26: 0x48,
-        0x27: 0x4D, 0x28: 0x50, 0x2E: 0x53, 0x30: 0x0B, 0x31: 0x02, 0x32: 0x03,
+        0x27: 0x4D, 0x28: 0x50, 0x2D: 0x52, 0x2E: 0x53, 0x30: 0x0B, 0x31: 0x02, 0x32: 0x03,
         0x33: 0x04, 0x34: 0x05, 0x35: 0x06, 0x36: 0x07, 0x37: 0x08, 0x38: 0x09,
         0x39: 0x0A, 0x41: 0x1E, 0x42: 0x30, 0x43: 0x2E, 0x44: 0x20, 0x45: 0x12,
         0x46: 0x21, 0x47: 0x22, 0x48: 0x23, 0x49: 0x17, 0x4A: 0x24, 0x4B: 0x25,
@@ -1200,601 +1404,4 @@ enum MacVirtualKeyMapper {
             return false
         }
     }
-}
-
-public final class NVDAProtocolTransport: NSObject, RemoteTransporting, @unchecked Sendable {
-    public var onEvent: (@Sendable (TransportEvent) -> Void)?
-
-    private let serializer: NewlineDelimitedJSONSerializer
-    private let queue = DispatchQueue(label: "vo-nvda-remote.transport")
-    private var connection: NWConnection?
-    private var receiveBuffer = Data()
-
-    public init(serializer: NewlineDelimitedJSONSerializer = .init()) {
-        self.serializer = serializer
-    }
-
-    public func connect(to configuration: RemoteConnectionConfiguration) async throws {
-        let host = NWEndpoint.Host(configuration.host)
-        guard let port = NWEndpoint.Port(rawValue: configuration.port) else {
-            throw NSError(domain: "NVDAProtocolTransport", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid port"])
-        }
-        let parameters = NWParameters(tls: NWProtocolTLS.Options(), tcp: NWProtocolTCP.Options())
-        let connection = NWConnection(host: host, port: port, using: parameters)
-        self.connection = connection
-        connection.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
-            switch state {
-            case .ready:
-                self.onEvent?(.connected)
-                self.receiveLoop()
-            case let .failed(error):
-                self.onEvent?(.disconnected(error.localizedDescription))
-            case let .waiting(error):
-                self.onEvent?(.disconnected(error.localizedDescription))
-            case .cancelled:
-                self.onEvent?(.disconnected(nil))
-            default:
-                break
-            }
-        }
-        connection.start(queue: queue)
-    }
-
-    public func send(_ envelope: RemoteEnvelope) async throws {
-        guard let connection else {
-            throw NSError(domain: "NVDAProtocolTransport", code: 2, userInfo: [NSLocalizedDescriptionKey: "Not connected"])
-        }
-        let payload = try serializer.serialize(envelope)
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            connection.send(content: payload, completion: .contentProcessed { error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume()
-                }
-            })
-        }
-    }
-
-    public func disconnect() async {
-        connection?.cancel()
-        connection = nil
-        receiveBuffer.removeAll(keepingCapacity: false)
-    }
-
-    private func receiveLoop() {
-        connection?.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, isComplete, error in
-            guard let self else { return }
-            if let data, !data.isEmpty {
-                self.receiveBuffer.append(data)
-                self.drainBuffer()
-            }
-            if let error {
-                self.onEvent?(.disconnected(error.localizedDescription))
-                return
-            }
-            if isComplete {
-                self.onEvent?(.disconnected(nil))
-                return
-            }
-            self.receiveLoop()
-        }
-    }
-
-    private func drainBuffer() {
-        while let newlineIndex = receiveBuffer.firstIndex(of: 0x0A) {
-            let line = receiveBuffer.prefix(upTo: newlineIndex)
-            receiveBuffer.removeSubrange(...newlineIndex)
-            guard !line.isEmpty else { continue }
-            do {
-                let envelope = try serializer.deserialize(Data(line))
-                onEvent?(.message(envelope))
-            } catch {
-                let payload = String(decoding: line.prefix(256), as: UTF8.self)
-                onEvent?(.decodeFailure("Protocol decode failed: \(error.localizedDescription). Payload: \(payload)"))
-            }
-        }
-    }
-}
-
-@MainActor
-public final class RemoteSessionController: ObservableObject {
-    @Published public private(set) var snapshot = RemoteSessionSnapshot()
-    @Published public private(set) var activeConfiguration: RemoteConnectionConfiguration?
-
-    private let transport: RemoteTransporting
-    private let announcer: AnnouncementPosting
-    private let textSpeaker: TextSpeaking
-    private let soundPlayer: RemoteSoundPlaying
-    private let clipboard: ClipboardManaging
-    private let keyCapture: KeyCaptureManaging
-    private let permissionChecker: AccessibilityPermissionChecking
-    private let globalHotKeyManager: GlobalHotKeyManaging
-    private let settingsStore: RemoteSettingsStoring
-    private var settings: RemoteAppSettings
-    private var activeRemoteKeys: Set<ActiveRemoteKey> = []
-    private var queuedKeyWork: [KeyWork] = []
-    private var isProcessingKeyWork = false
-
-    /// Key forwarding work, processed strictly in order so the remote machine
-    /// sees presses and releases in the same order they physically happened.
-    private enum KeyWork {
-        case key(CapturedKeyEvent)
-        case releaseAll
-    }
-
-    public init(
-        transport: RemoteTransporting,
-        announcer: AnnouncementPosting = VoiceOverAnnouncementBridge(),
-        textSpeaker: TextSpeaking = SystemTextSpeaker(),
-        soundPlayer: RemoteSoundPlaying = SystemRemoteSoundPlayer(soundDirectories: SystemRemoteSoundPlayer.bundledSoundDirectories),
-        clipboard: ClipboardManaging = SystemClipboardManager(),
-        keyCapture: KeyCaptureManaging = EventTapKeyCapture(),
-        permissionChecker: AccessibilityPermissionChecking = AccessibilityPermissionManager(),
-        globalHotKeyManager: GlobalHotKeyManaging = CarbonGlobalHotKeyManager(),
-        settingsStore: RemoteSettingsStoring = UserDefaultsRemoteSettingsStore()
-    ) {
-        self.transport = transport
-        self.announcer = announcer
-        self.textSpeaker = textSpeaker
-        self.soundPlayer = soundPlayer
-        self.clipboard = clipboard
-        self.keyCapture = keyCapture
-        self.permissionChecker = permissionChecker
-        self.globalHotKeyManager = globalHotKeyManager
-        self.settingsStore = settingsStore
-        self.settings = settingsStore.load()
-        self.snapshot.accessibilityTrusted = permissionChecker.isTrusted(prompt: false)
-        self.snapshot.keyCaptureScope = self.settings.keyCaptureScope
-        self.snapshot.globalToggleHotKey = self.settings.globalToggleHotKey
-        self.snapshot.globalHotKeyDisplay = self.settings.globalToggleHotKey.displayName
-        self.snapshot.modifierMapping = self.settings.modifierMapping
-        self.snapshot.speechOutputMode = self.settings.speechOutputMode
-        transport.onEvent = { [weak self] event in
-            Task { @MainActor in
-                self?.handle(event: event)
-            }
-        }
-        keyCapture.onKeyEvent = { [weak self] event in
-            self?.enqueueKeyWork(.key(event))
-        }
-        keyCapture.onCaptureInterrupted = { [weak self] in
-            self?.appendEvent("Key capture interrupted, releasing remote keys")
-            self?.enqueueKeyWork(.releaseAll)
-        }
-        globalHotKeyManager.onToggleRequested = { [weak self] in
-            self?.toggleControl()
-        }
-        let keyboardRouting = KeyboardRoutingConfiguration(
-            toggleHotKey: self.settings.globalToggleHotKey.hotKey,
-            modifierMapping: self.settings.modifierMapping
-        )
-        keyCapture.updateKeyboardRouting(keyboardRouting)
-        globalHotKeyManager.register(hotKey: self.settings.globalToggleHotKey.hotKey)
-    }
-
-    public func refreshAccessibilityPermission(prompt: Bool = false) {
-        snapshot.accessibilityTrusted = permissionChecker.isTrusted(prompt: prompt)
-        appendEvent(snapshot.accessibilityTrusted ? "Accessibility permission granted" : "Accessibility permission missing")
-    }
-
-    public func openAccessibilitySettings() {
-        permissionChecker.openSystemSettings()
-        appendEvent("Opened Accessibility settings")
-    }
-
-    public func setKeyCaptureScope(_ scope: KeyCaptureScope) {
-        settings.keyCaptureScope = scope
-        settingsStore.save(settings)
-        snapshot.keyCaptureScope = scope
-        appendEvent("Key capture scope set to \(scope.rawValue)")
-    }
-
-    public func setGlobalToggleHotKey(_ option: GlobalToggleHotKeyOption) {
-        settings.globalToggleHotKey = option
-        settingsStore.save(settings)
-        snapshot.globalToggleHotKey = option
-        snapshot.globalHotKeyDisplay = option.displayName
-        keyCapture.updateKeyboardRouting(
-            .init(toggleHotKey: option.hotKey, modifierMapping: settings.modifierMapping)
-        )
-        globalHotKeyManager.register(hotKey: option.hotKey)
-        appendEvent("Global hotkey set to \(option.displayName)")
-    }
-
-    public func setModifierMapping(_ mapping: RemoteModifierMapping) {
-        settings.modifierMapping = mapping
-        settingsStore.save(settings)
-        snapshot.modifierMapping = mapping
-        keyCapture.updateKeyboardRouting(
-            .init(toggleHotKey: settings.globalToggleHotKey.hotKey, modifierMapping: mapping)
-        )
-        appendEvent("Custom keymap updated")
-    }
-
-    public func setSpeechOutputMode(_ mode: SpeechOutputMode) {
-        settings.speechOutputMode = mode
-        settingsStore.save(settings)
-        snapshot.speechOutputMode = mode
-        if mode == .voiceOver {
-            textSpeaker.stop()
-        }
-        appendEvent("Speech output set to \(mode.displayName)")
-    }
-
-    public func connect(host: String, port: UInt16 = 6837, key: String) async {
-        await connect(using: .init(host: host, port: port, key: key))
-    }
-
-    public func connect(using configuration: RemoteConnectionConfiguration) async {
-        activeConfiguration = configuration
-        snapshot.phase = .connecting
-        appendEvent("Connecting to \(configuration.host):\(configuration.port)")
-        do {
-            try await transport.connect(to: configuration)
-        } catch {
-            snapshot.phase = .failed(error.localizedDescription)
-            playCue(.error)
-            appendEvent("Connection failed: \(error.localizedDescription)")
-        }
-    }
-
-    public func disconnect() async {
-        let wasConnected = isSessionConnected
-        stopControllingLocally(reason: nil)
-        queuedKeyWork.removeAll(keepingCapacity: false)
-        await releaseActiveRemoteKeys()
-        // Leave the connected phase before the transport reports its own
-        // disconnect, so that event is recognized as already handled.
-        activeConfiguration = nil
-        snapshot.phase = .idle
-        snapshot.peers = []
-        await transport.disconnect()
-        appendEvent("Disconnected")
-        if wasConnected {
-            playCue(.disconnected)
-        }
-    }
-
-    public func toggleControl() {
-        switch snapshot.phase {
-        case .connected:
-            if snapshot.keyCaptureScope == .session {
-                let trusted = permissionChecker.isTrusted(prompt: true)
-                snapshot.accessibilityTrusted = trusted
-                guard trusted else {
-                    appendEvent("Accessibility permission is required before controlling whole session")
-                    return
-                }
-            } else {
-                prepareApplicationCaptureEnvironment()
-            }
-            snapshot.phase = .controlling
-            snapshot.keyCaptureActive = keyCapture.start(scope: snapshot.keyCaptureScope)
-            guard snapshot.keyCaptureActive else {
-                snapshot.phase = .connected
-                appendEvent("Unable to start key capture")
-                return
-            }
-            if keyCapture.isPhysicalCapsLockAvailable {
-                announceControlState("Controlling remote machine")
-            } else {
-                announceControlState("Controlling remote machine. NVDA key chords need Input Monitoring permission.")
-                appendEvent("Input Monitoring permission missing: Caps Lock only sends a standalone NVDA key tap")
-            }
-            appendEvent("Controlling remote machine")
-        case .controlling:
-            stopControllingLocally(reason: "Controlling local machine")
-            enqueueKeyWork(.releaseAll)
-        case .idle, .connecting, .failed:
-            appendEvent("Connect before enabling control")
-        }
-    }
-
-    public func pushClipboard() async {
-        guard let text = clipboard.currentString(), !text.isEmpty else {
-            appendEvent("Clipboard is empty")
-            return
-        }
-        do {
-            try await transport.send(.init(message: .setClipboardText(.init(text: text))))
-            appendEvent("Clipboard pushed")
-            playCue(.clipboardPush)
-        } catch {
-            appendEvent("Clipboard push failed: \(error.localizedDescription)")
-        }
-    }
-
-    public func copyLatestTextToClipboard() {
-        guard let text = snapshot.latestAnnouncement, !text.isEmpty else {
-            appendEvent("No latest text to copy")
-            return
-        }
-        clipboard.setString(text)
-        appendEvent("Latest text copied to clipboard")
-    }
-
-    public func sendKey(vkCode: UInt16, scanCode: UInt16? = nil, extended: Bool = false, pressed: Bool = true) async {
-        guard case .controlling = snapshot.phase else {
-            appendEvent("Ignoring key send while not controlling")
-            return
-        }
-        await sendRemoteKey(vkCode: vkCode, scanCode: scanCode, extended: extended, pressed: pressed)
-    }
-
-    public func sendRemoteKey(vkCode: UInt16, scanCode: UInt16? = nil, extended: Bool = false, pressed: Bool = true) async {
-        guard snapshot.phase == .connected || snapshot.phase == .controlling else {
-            appendEvent("Ignoring remote key send while disconnected")
-            return
-        }
-        do {
-            try await transport.send(.init(message: .key(.init(vkCode: vkCode, scanCode: scanCode, extended: extended, pressed: pressed))))
-            trackRemoteKeyState(vkCode: vkCode, extended: extended, pressed: pressed)
-            appendEvent("Sent key \(vkCode)")
-        } catch {
-            appendEvent("Key send failed: \(error.localizedDescription)")
-        }
-    }
-
-    public func sendCtrlAltDelete() async {
-        do {
-            try await transport.send(.init(message: .sendSAS))
-            appendEvent("Sent secure attention sequence")
-        } catch {
-            appendEvent("SAS send failed: \(error.localizedDescription)")
-        }
-    }
-
-    public func sendPing() async {
-        do {
-            try await transport.send(.init(message: .ping(.init())))
-            appendEvent("Ping sent")
-        } catch {
-            appendEvent("Ping failed: \(error.localizedDescription)")
-        }
-    }
-
-    public func speakDiagnostic(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        deliverSpeechOutput(trimmed)
-        appendEvent("Diagnostic: \(trimmed)")
-    }
-
-    private func handle(event: TransportEvent) {
-        switch event {
-        case .connected:
-            guard let configuration = activeConfiguration else { return }
-            snapshot.phase = .connected
-            appendEvent("TLS socket connected")
-            Task {
-                try? await transport.send(.init(message: .protocolVersion(.init(version: remoteProtocolVersion))))
-                try? await transport.send(.init(message: .join(.init(channel: configuration.key, connectionType: .master))))
-            }
-        case let .disconnected(reason):
-            // A user-initiated disconnect already moved to idle and played its cue.
-            if isSessionConnected {
-                playCue(.disconnected)
-            } else if snapshot.phase == .connecting {
-                playCue(.error)
-            }
-            // Stop swallowing local keys; the remote machine is gone.
-            stopControllingLocally(reason: nil)
-            queuedKeyWork.removeAll(keepingCapacity: false)
-            activeRemoteKeys.removeAll(keepingCapacity: false)
-            if let reason, !reason.isEmpty {
-                snapshot.phase = .failed(reason)
-                appendEvent("Transport disconnected: \(reason)")
-            } else {
-                snapshot.phase = .idle
-                appendEvent("Transport disconnected")
-            }
-        case let .decodeFailure(message):
-            appendEvent(message)
-        case let .message(envelope):
-            handle(message: envelope)
-        }
-    }
-
-    private func handle(message envelope: RemoteEnvelope) {
-        switch envelope.message {
-        case let .channelJoined(payload):
-            snapshot.peers = payload.clients.filter { $0.connectionType == .slave }
-            appendEvent("Joined channel \(payload.channel)")
-            playCue(snapshot.peers.isEmpty ? .connected : .controlling)
-        case let .clientJoined(payload):
-            if payload.client.connectionType == .slave {
-                snapshot.peers.append(payload.client)
-                appendEvent("Remote machine joined: \(payload.client.id)")
-                playCue(.controlling)
-            }
-        case let .clientLeft(payload):
-            if snapshot.peers.contains(where: { $0.id == payload.clientID }) {
-                playCue(.disconnected)
-            }
-            snapshot.peers.removeAll { $0.id == payload.clientID }
-            appendEvent("Client \(payload.clientID) left")
-        case let .speak(payload):
-            let text = payload.sequence.compactMap { item -> String? in
-                if case let .text(text) = item {
-                    return text
-                }
-                return nil
-            }
-            .joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty {
-                snapshot.latestAnnouncement = text
-                deliverSpeechOutput(text)
-                appendEvent("Speech: \(text)")
-            }
-        case .cancel:
-            snapshot.latestAnnouncement = nil
-            textSpeaker.stop()
-            appendEvent("Speech cancelled")
-        case let .pauseSpeech(isPaused):
-            appendEvent(isPaused ? "Remote speech paused" : "Remote speech resumed")
-        case let .tone(hz, length, left, right):
-            soundPlayer.playTone(hz: hz, lengthMilliseconds: length, left: left, right: right)
-            appendEvent("Tone \(Int(hz))Hz for \(Int(length))ms")
-        case let .wave(fileName, _):
-            let name = Self.waveName(fromRemotePath: fileName)
-            if soundPlayer.playWave(named: name) {
-                appendEvent("Wave cue: \(name)")
-            } else {
-                appendEvent("Wave cue not available locally: \(fileName)")
-            }
-        case let .display(cells):
-            appendEvent("Braille cells received: \(cells.count)")
-        case let .setBrailleInfo(name, numCells):
-            appendEvent("Braille display \(name) size \(numCells)")
-        case let .setDisplaySize(sizes):
-            appendEvent("Display sizes: \(sizes.map(String.init).joined(separator: ", "))")
-        case let .setClipboardText(payload):
-            clipboard.setString(payload.text)
-            appendEvent("Clipboard updated from remote")
-            playCue(.clipboardReceive)
-        case let .motd(payload):
-            appendEvent("MOTD: \(payload.motd)")
-        case .versionMismatch:
-            snapshot.phase = .failed("Protocol version mismatch")
-            appendEvent("Protocol version mismatch")
-        case .nvdaNotConnected:
-            snapshot.phase = .failed("Remote NVDA not connected")
-            appendEvent("Remote NVDA not connected")
-        case .ping:
-            appendEvent("Heartbeat received")
-        case let .error(payload):
-            snapshot.phase = .failed(payload.message)
-            appendEvent("Remote error [\(payload.code)]: \(payload.message)")
-        case let .unsupported(type):
-            appendEvent("Ignored unsupported relay message: \(type)")
-        case .protocolVersion, .join, .key, .sendSAS, .brailleInput, .generateKey, .index:
-            break
-        }
-    }
-
-    private func enqueueKeyWork(_ work: KeyWork) {
-        queuedKeyWork.append(work)
-        guard !isProcessingKeyWork else { return }
-        isProcessingKeyWork = true
-        Task { @MainActor in
-            await processKeyWorkQueue()
-        }
-    }
-
-    private func processKeyWorkQueue() async {
-        while !queuedKeyWork.isEmpty {
-            switch queuedKeyWork.removeFirst() {
-            case let .key(event):
-                await handleCapturedKeyEvent(event)
-            case .releaseAll:
-                await releaseActiveRemoteKeys()
-            }
-        }
-        isProcessingKeyWork = false
-    }
-
-    /// Forwards physical key events one-to-one, like NVDA Remote's own master
-    /// side: every press (including auto-repeat) and release, in order.
-    private func handleCapturedKeyEvent(_ event: CapturedKeyEvent) async {
-        guard case .controlling = snapshot.phase else { return }
-        let key = ActiveRemoteKey(vkCode: event.vkCode, extended: event.extended)
-        // Caps Lock+toggle hotkey is an NVDA gesture, so it goes to the remote machine.
-        if event.isToggleHotKey, event.pressed, !activeRemoteKeys.contains(Self.capsLockKey) {
-            stopControllingLocally(reason: "Controlling local machine")
-            await releaseActiveRemoteKeys()
-            return
-        }
-        // A release without a forwarded press belongs to a key held before control started.
-        if !event.pressed, !activeRemoteKeys.contains(key) {
-            return
-        }
-        appendEvent("Captured key \(event.vkCode) \(event.pressed ? "down" : "up")")
-        await sendRemoteKey(vkCode: event.vkCode, scanCode: event.scanCode, extended: event.extended, pressed: event.pressed)
-    }
-
-    private func trackRemoteKeyState(vkCode: UInt16, extended: Bool, pressed: Bool) {
-        let key = ActiveRemoteKey(vkCode: vkCode, extended: extended)
-        if pressed {
-            activeRemoteKeys.insert(key)
-        } else {
-            activeRemoteKeys.remove(key)
-        }
-    }
-
-    private func stopControllingLocally(reason: String?) {
-        keyCapture.stop()
-        snapshot.keyCaptureActive = false
-        if case .controlling = snapshot.phase {
-            snapshot.phase = .connected
-            announceControlState("Controlling local machine")
-        }
-        if let reason {
-            appendEvent(reason)
-        }
-    }
-
-    private func releaseActiveRemoteKeys() async {
-        let keysToRelease = activeRemoteKeys
-        activeRemoteKeys.removeAll(keepingCapacity: true)
-        guard !keysToRelease.isEmpty else { return }
-        for key in keysToRelease {
-            do {
-                try await transport.send(.init(message: .key(.init(vkCode: key.vkCode, scanCode: nil, extended: key.extended, pressed: false))))
-            } catch {
-                appendEvent("Key release failed: \(error.localizedDescription)")
-            }
-        }
-    }
-
-    private func deliverSpeechOutput(_ text: String) {
-        switch snapshot.speechOutputMode {
-        case .voiceOver:
-            announcer.post(text)
-        case .tts:
-            textSpeaker.speak(text)
-        }
-    }
-
-    private var isSessionConnected: Bool {
-        snapshot.phase == .connected || snapshot.phase == .controlling
-    }
-
-    private func playCue(_ cue: RemoteSoundCue) {
-        soundPlayer.playWave(named: cue.rawValue)
-    }
-
-    /// The remote sends the wave's full Windows path, e.g.
-    /// `C:\Program Files\NVDA\waves\browseMode.wav`; only the base name is portable.
-    nonisolated static func waveName(fromRemotePath path: String) -> String {
-        let fileName = path.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? path
-        guard let dot = fileName.lastIndex(of: "."), dot != fileName.startIndex else { return fileName }
-        return String(fileName[..<dot])
-    }
-
-    private func announceControlState(_ text: String) {
-        announcer.post(text)
-    }
-
-    private func prepareApplicationCaptureEnvironment() {
-        guard let app = NSApp else {
-            appendEvent("App-only capture armed")
-            return
-        }
-        app.activate(ignoringOtherApps: true)
-        if let window = app.keyWindow ?? app.windows.first {
-            window.makeKeyAndOrderFront(nil)
-            window.makeFirstResponder(nil)
-        }
-        appendEvent("App-only capture armed on active VO NVDA Remote window")
-    }
-
-    private func appendEvent(_ message: String) {
-        snapshot.eventLog.insert(.init(message: message), at: 0)
-        snapshot.eventLog = Array(snapshot.eventLog.prefix(50))
-    }
-
-    private static let capsLockKey = ActiveRemoteKey(vkCode: 0x14, extended: false)
 }

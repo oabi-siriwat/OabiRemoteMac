@@ -35,6 +35,27 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertEqual(decoded, RemoteEnvelope(message: .clientLeft(.init(clientID: 17))))
     }
 
+    func testRelayOriginAndFlatOabiFieldsRoundTrip() throws {
+        let serializer = NewlineDelimitedJSONSerializer()
+        let raw = #"{"type":"oabi_transfer_busy","origin":7,"busy":true,"reservation":"123"}"#
+        let expected = RemoteEnvelope(origin: 7, message: .oabi(.transferBusy, [
+            "busy": .bool(true), "reservation": .string("123"),
+        ]))
+        XCTAssertEqual(try serializer.deserialize(Data(raw.utf8)), expected)
+        let encoded = try serializer.serialize(expected)
+        XCTAssertEqual(try serializer.deserialize(encoded), expected)
+    }
+
+    func testRelayPresenceUsesClientObjectsAndSnakeCaseRoles() throws {
+        let serializer = NewlineDelimitedJSONSerializer()
+        let joined = #"{"type":"channel_joined","channel":"oabi-room","clients":[{"id":3,"connection_type":"master"},{"id":4,"connection_type":"slave"}]}"#
+        let left = #"{"type":"client_left","client":{"id":4,"connection_type":"slave"}}"#
+        XCTAssertEqual(try serializer.deserialize(Data(joined.utf8)).message, .channelJoined(.init(
+            channel: "oabi-room", clients: [.init(id: 3, connectionType: .master), .init(id: 4, connectionType: .slave)]
+        )))
+        XCTAssertEqual(try serializer.deserialize(Data(left.utf8)).message, .clientLeft(.init(clientID: 4)))
+    }
+
     func testErrorAcceptsMissingCode() throws {
         let serializer = NewlineDelimitedJSONSerializer()
         let payload = #"{"type":"error","message":"incorrect_password"}"#.data(using: .utf8)!
