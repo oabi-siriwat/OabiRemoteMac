@@ -102,9 +102,7 @@ struct ContentView: View {
 
     private var settings: some View {
         Section {
-            Picker(OabiText.get("nvda_key"), selection: Binding(get: { controller.nvdaKey }, set: { controller.setNVDAKey($0) })) {
-                ForEach(OabiNVDAKey.allCases, id: \.self) { key in Text(key.label).tag(key) }
-            }
+            // The NVDA key is always Caps Lock, as in VO NVDA Remote (Mac keyboards have no Insert).
             Picker(OabiText.mac("Capture Scope", "ขอบเขตการจับคีย์"), selection: Binding(
                 get: { controller.snapshot.keyCaptureScope }, set: { controller.setKeyCaptureScope($0) }
             )) {

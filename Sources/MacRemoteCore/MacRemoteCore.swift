@@ -300,7 +300,7 @@ public struct KeyboardRoutingConfiguration: Equatable, Sendable {
     public init(
         toggleHotKey: ToggleHotKey = GlobalToggleHotKeyOption.controlShiftCommandR.hotKey,
         modifierMapping: RemoteModifierMapping = .default,
-        nvdaKey: OabiNVDAKey = .insert
+        nvdaKey: OabiNVDAKey = .capsLock
     ) {
         self.toggleHotKey = toggleHotKey
         self.modifierMapping = modifierMapping
@@ -334,7 +334,7 @@ public struct RemoteAppSettings: Equatable, Sendable {
         globalToggleHotKey: GlobalToggleHotKeyOption = .controlShiftCommandR,
         modifierMapping: RemoteModifierMapping = .default,
         speechOutputMode: SpeechOutputMode = .voiceOver,
-        nvdaKey: OabiNVDAKey = .insert
+        nvdaKey: OabiNVDAKey = .capsLock
     ) {
         self.keyCaptureScope = keyCaptureScope
         self.globalToggleHotKey = globalToggleHotKey
@@ -360,7 +360,7 @@ extension RemoteAppSettings: Codable {
             globalToggleHotKey: try container.decodeIfPresent(GlobalToggleHotKeyOption.self, forKey: .globalToggleHotKey) ?? .controlShiftCommandR,
             modifierMapping: try container.decodeIfPresent(RemoteModifierMapping.self, forKey: .modifierMapping) ?? .default,
             speechOutputMode: try container.decodeIfPresent(SpeechOutputMode.self, forKey: .speechOutputMode) ?? .voiceOver,
-            nvdaKey: try container.decodeIfPresent(OabiNVDAKey.self, forKey: .nvdaKey) ?? .insert
+            nvdaKey: .capsLock  // always Caps Lock, like VO NVDA Remote
         )
     }
 
