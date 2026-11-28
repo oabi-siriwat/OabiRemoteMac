@@ -50,19 +50,15 @@ key หนึ่งอันใช้ได้แค่คู่เดียว 
 
 ## ปุ่มลัด
 
-ปุ่ม NVDA เลือกได้ว่าจะเป็น Insert หรือ Caps Lock (ตั้งที่ "ปุ่ม NVDA") ปุ่ม Option คือ Alt ปุ่มเหล่านี้ทำงานที่ Mac ไม่ถูกส่งไปที่ Windows
+ปุ่มเหมือนกับ VO NVDA Remote ต้นฉบับ
 
-- NVDA+Option+Tab: ควบคุมคอมพิวเตอร์ / หยุดควบคุม
-- NVDA+Option+M: เปิดหรือปิดไมค์
-- NVDA+Option+F: ส่งไฟล์
-- NVDA+Option+End: ส่ง clipboard
-- NVDA+Option+Home: ปิดหรือเปิดเสียงเครื่องระยะไกล
-- NVDA+Option+Delete (Forward Delete): ส่ง Control+Alt+Delete
-- NVDA+Option+Page Down: ยกเลิกการเชื่อมต่อ
+- F12 สลับระหว่างควบคุม Windows กับใช้ Mac เลือกเป็น Control+Command+ปุ่ม backtick แทนได้ ถ้าจะส่ง F12 ไปที่ Windows ให้กดปุ่ม "ส่ง F12" ส่วน Caps Lock+F12 ยังส่งไปที่ Windows ได้ตามปกติ
+- ตอนควบคุม Windows ปุ่ม Caps Lock คือปุ่ม NVDA ที่คอม Windows ต้องเปิด "ใช้ Caps Lock เป็นปุ่ม NVDA" ไว้ (การตั้งค่า NVDA หมวดแป้นพิมพ์)
+- Command คือ Alt, Option ซ้ายคือปุ่ม Windows และ Option ขวาคือปุ่ม Application (เปลี่ยนได้ที่ "กำหนดการแมปปุ่ม") เช่น กด Command+F4 บน Mac = Alt+F4 บน Windows
 
-ปุ่มสลับ: F12 (ค่าเริ่มต้น) หรือ Control+Command+ปุ่ม backtick ก็ใช้สลับการควบคุมได้ ถ้าจะส่ง F12 ไปที่ Windows ให้กดปุ่ม "ส่ง F12"
+คำสั่งต่างๆ อยู่ในเมนู "รีโมต" บนแถบเมนู (กด VO+M แล้วไปที่ รีโมต) และเป็นปุ่มในหน้าต่างแอปด้วย ในเมนูมี: ควบคุมคอมพิวเตอร์ / หยุดควบคุม, เปิดหรือปิดไมค์, ส่งไฟล์, ส่ง clipboard, ปิดหรือเปิดเสียงเครื่องระยะไกล, ส่ง Control+Alt+Delete, ยกเลิกการเชื่อมต่อ ระหว่างที่ควบคุม Windows อยู่ ปุ่มที่กดจะไปที่ Windows ต้องกด F12 กลับมาที่ Mac ก่อน
 
-การรับปุ่ม: "เฉพาะแอป" รับปุ่มเฉพาะตอนที่หน้าต่าง Oabi Remote อยู่ข้างหน้า "ทั้งระบบ" รับปุ่มทุกที่ แต่ต้องอนุญาต Accessibility (การช่วยการเข้าถึง) ใน System Settings ถ้าใช้ Caps Lock เป็นปุ่ม NVDA ร่วมกับปุ่มอื่น ต้องอนุญาต Input Monitoring (การตรวจสอบการป้อนข้อมูล) ด้วย ปุ่ม "กำหนดการแมปปุ่ม" ใช้ตั้งว่าปุ่ม Command, Option, Control ของ Mac จะเป็นปุ่มอะไรบน Windows (ค่าเริ่มต้น Command เป็น Alt และ Option เป็นปุ่ม Windows)
+การรับปุ่ม: "เฉพาะแอป" รับปุ่มเฉพาะตอนที่หน้าต่าง Oabi Remote อยู่ข้างหน้า "ทั้งระบบ" รับปุ่มทุกที่ แต่ต้องอนุญาต Accessibility (การช่วยการเข้าถึง) ใน System Settings ถ้าใช้ Caps Lock ร่วมกับปุ่มอื่น ต้องอนุญาต Input Monitoring (การตรวจสอบการป้อนข้อมูล) ด้วย
 
 ## เสียงพูด
 

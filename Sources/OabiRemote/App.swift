@@ -21,7 +21,36 @@ struct OabiRemoteApp: App {
                 }
                 .disabled(!sparkleController.isConfigured)
             }
+            CommandMenu(OabiText.mac("Remote", "รีโมต")) {
+                RemoteMenu(controller: controller)
+            }
         }
+    }
+}
+
+/// The seven Oabi Remote commands in the menu bar (VO+M). No keyboard shortcuts on purpose:
+/// chords with Home/End/Page Down need fn on Mac keyboards, and Caps Lock is VoiceOver's key.
+private struct RemoteMenu: View {
+    @ObservedObject var controller: RemoteSessionController
+
+    var body: some View {
+        let connected = controller.snapshot.phase == .connected || controller.snapshot.phase == .controlling
+        let controlling = controller.snapshot.phase == .controlling
+        Button(OabiText.get(controlling ? "control_stop" : "control_start")) { controller.run(.control) }
+            .disabled(!controller.hasComputer)
+        Button(OabiText.get(controller.micOn ? "mic_disable" : "mic_enable")) { controller.run(.mic) }
+            .disabled(!controller.micAvailable)
+        Button(OabiText.get("send_file")) { controller.run(.file) }
+            .disabled(!controller.filesAvailable)
+        Button(OabiText.get("send_clipboard")) { controller.run(.clipboard) }
+            .disabled(!controller.hasComputer)
+        Button(OabiText.get(controller.muted ? "unmute_remote" : "mute_remote")) { controller.run(.mute) }
+            .disabled(!controller.hasComputer)
+        Button(OabiText.get("send_sas")) { controller.run(.sas) }
+            .disabled(!controller.hasComputer)
+        Divider()
+        Button(OabiText.get("disconnect")) { controller.run(.disconnect) }
+            .disabled(!connected)
     }
 }
 

@@ -50,19 +50,15 @@ The microphone and file transfer work only when both computers allow them.
 
 ## Keys
 
-The NVDA key can be Insert or Caps Lock (setting "NVDA key"). Option is Alt. These keys stay on the Mac and are not sent to Windows:
+The keys are the same as in VO NVDA Remote:
 
-- NVDA+Option+Tab: control the computer / stop controlling
-- NVDA+Option+M: microphone on or off
-- NVDA+Option+F: send a file
-- NVDA+Option+End: send clipboard
-- NVDA+Option+Home: mute or unmute remote
-- NVDA+Option+Delete (Forward Delete): send Control+Alt+Delete
-- NVDA+Option+Page Down: disconnect
+- F12 switches between controlling Windows and using the Mac. You can choose Control+Command+backtick instead. To send F12 itself to Windows, use the "Send F12" button; Caps Lock+F12 still goes to Windows.
+- Caps Lock is the NVDA key on Windows while you control it. On the Windows computer, NVDA's "Use Caps Lock as an NVDA modifier key" must be on (NVDA settings, Keyboard).
+- Command is Alt, left Option is the Windows key and right Option is the Applications key (change it in Custom Keymap). So Command+F4 on the Mac is Alt+F4 on Windows.
 
-Toggle key: F12 (default) or Control+Command+backtick also switches control on and off. Use the "Send F12" button to send F12 to Windows.
+The commands are in the Remote menu in the menu bar (VO+M, then go to Remote), and also as buttons in the window. The menu has: Control the computer / Stop controlling, Microphone on or off, Send file, Send clipboard, Mute or unmute remote, Send Control+Alt+Delete, Disconnect. While you control Windows your keys go to Windows, so press F12 first to come back to the Mac.
 
-Key capture: "App only" takes the keys only while the Oabi Remote window is in front. "Whole session" takes them everywhere, and needs Accessibility permission in System Settings. Using Caps Lock as the NVDA key together with other keys needs Input Monitoring permission. Custom Keymap sets which Windows key each Mac modifier key becomes (by default Command is Alt and Option is the Windows key).
+Key capture: "App only" takes the keys only while the Oabi Remote window is in front. "Whole session" takes them everywhere, and needs Accessibility permission in System Settings. Using Caps Lock together with other keys needs Input Monitoring permission.
 
 ## Speech
 

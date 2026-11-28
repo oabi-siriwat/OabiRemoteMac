@@ -422,7 +422,9 @@ public final class RemoteSessionController: ObservableObject {
         joinDeadline?.cancel()
         joinDeadline = nil
         snapshot.phase = .connected
-        keyCapture.enableLocalCommands(true)
+        // No NVDA+Option chords on the Mac (the user, 2026-11-28): the commands live in the
+        // Remote menu; F12 / Control+Command+` stays the only key that switches control.
+        keyCapture.enableLocalCommands(false)
         var seen: Set<Int> = []
         snapshot.peers = payload.clients.filter { $0.id >= 0 && seen.insert($0.id).inserted }
         fileJobs = OabiFileJobs(secret: configuration.key, send: { [weak self] in self?.enqueue($0) },
@@ -646,6 +648,9 @@ public final class RemoteSessionController: ObservableObject {
         releaseKeys()
         if shouldAnnounce { announce("mac_controlling_local") }
     }
+
+    /// Runs one of the Remote menu's commands.
+    public func run(_ command: OabiLocalCommand) { localCommand(command) }
 
     private func localCommand(_ command: OabiLocalCommand) {
         switch command {
