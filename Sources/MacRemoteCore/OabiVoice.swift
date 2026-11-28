@@ -280,7 +280,7 @@ final class OabiVoiceDirection: @unchecked Sendable {
                 var bytes = [UInt8](repeating: 0, count: 1179)
                 let count = samples.withUnsafeBufferPointer { source in
                     bytes.withUnsafeMutableBufferPointer { destination in
-                        opus_encode(codec, source.baseAddress, 960, destination.baseAddress, 1179)
+                        opus_encode(codec, source.baseAddress!, 960, destination.baseAddress!, 1179)
                     }
                 }
                 guard count > 0 else { continue }
@@ -315,7 +315,7 @@ final class OabiVoiceDirection: @unchecked Sendable {
         let count = bytes.withUnsafeBytes { (input: UnsafeRawBufferPointer) in
             pcm.withUnsafeMutableBufferPointer { output in
                 opus_decode(codec, bytes.isEmpty ? nil : input.bindMemory(to: UInt8.self).baseAddress,
-                            Int32(bytes.count), output.baseAddress, 960, fec ? 1 : 0)
+                            Int32(bytes.count), output.baseAddress!, 960, fec ? 1 : 0)
             }
         }
         return count > 0 ? Array(pcm.prefix(Int(count))) : nil
