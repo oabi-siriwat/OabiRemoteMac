@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"
+     xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"
+     xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Oabi Remote Updates</title>
+    <link>https://github.com/oabi-siriwat/OabiRemoteMac/releases/download/v1.0.0/Oabi_Remote.dmg</link>
+    <description>Release feed for Oabi Remote</description>
+    <language>en</language>
+    <item>
+      <title>Version 1.0.0</title>
+      <pubDate>Sat, 28 Nov 2026 04:31:24 +0000</pubDate>
+      <sparkle:version>1</sparkle:version>
+      <sparkle:shortVersionString>1.0.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure
+        url="https://github.com/oabi-siriwat/OabiRemoteMac/releases/download/v1.0.0/Oabi_Remote.dmg"
+        length="4054113"
+        type="application/octet-stream"
+        sparkle:edSignature="" />
+    </item>
+  </channel>
+</rss>
