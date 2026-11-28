@@ -77,6 +77,15 @@ jobs:
       - name: Build DMG
         run: ./scripts/build_dmg.sh
 
+      - name: Build the download ZIP (app + manuals)
+        run: |
+          STAGE="$RUNNER_TEMP/zip/OabiRemoteMac"
+          mkdir -p "$STAGE"
+          ditto "dist/Oabi Remote.app" "$STAGE/Oabi Remote.app"
+          python3 scripts/make_manuals.py "$STAGE"
+          (cd "$RUNNER_TEMP/zip" && ditto -c -k --sequesterRsrc --keepParent OabiRemoteMac "$GITHUB_WORKSPACE/dist/OabiRemoteMac.zip")
+          unzip -l dist/OabiRemoteMac.zip | grep -v '/Contents/.*/' | head -20
+
       - name: Generate appcast
         env:
           APPCAST_VERSION: ${{ steps.version.outputs.version }}
@@ -101,8 +110,22 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.version }}
-          name: Oabi Remote ${{ steps.version.outputs.version }}
-          files: dist/Oabi_Remote.dmg
+          name: Oabi Remote for Mac ${{ steps.version.outputs.version }}
+          body_path: docs/release_notes.md
+          files: |
+            dist/OabiRemoteMac.zip
+            dist/Oabi_Remote.dmg
+
+      - name: Remove previous releases (one version only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_TAG: v${{ steps.version.outputs.version }}
+        run: |
+          gh release list --repo "$REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | while read -r tag; do
+            if [[ -n "$tag" && "$tag" != "$CURRENT_TAG" ]]; then
+              gh release delete "$tag" --repo "$REPOSITORY" --yes --cleanup-tag || true
+            fi
+          done
 
       - name: Publish appcast to GitHub Pages branch
         env:

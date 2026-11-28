@@ -2,67 +2,76 @@
 
 [ภาษาไทย](README.th.md)
 
-Use a Mac with VoiceOver or built-in text-to-speech to control a Windows PC running NVDA. Oabi Remote requires macOS 14 or later. It connects to the Oabi relay at `oabi.net:6837`.
+Control a Windows computer that runs NVDA from your Mac. You hear the computer's NVDA through VoiceOver or the Mac's own voice. It works with the Oabi Remote NVDA add-on, and also with plain NVDA Remote. It connects only to the oabi.net server.
 
 Oabi Remote for Mac is a port of VO NVDA Remote by Itsawat Banlawanich (Peetchy), github.com/Peetchy/VoiceOverNVDARemote. Thank you for the original app and for permission to build on it.
 
-## Open a downloaded build
+## Download
 
-1. Open `Oabi_Remote.dmg` or extract `Oabi_Remote.zip`, then move **Oabi Remote.app** to Applications.
-2. Try to open the app from Applications. If Gatekeeper blocks an ad-hoc signed build from a source you trust, open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
-3. Confirm that you want to open Oabi Remote. macOS remembers your choice for that copy. [Apple’s Gatekeeper instructions](https://support.apple.com/en-us/102445)
+https://github.com/oabi-siriwat/OabiRemoteMac/releases/latest/download/OabiRemoteMac.zip
+
+## What you need
+
+- A Mac with macOS 14 (Sonoma) or later, Apple chip or Intel.
+- On the Windows computer: NVDA with the Oabi Remote add-on, or plain NVDA Remote for "Connection with old Remote".
+
+## Install and first start
+
+1. Unzip OabiRemoteMac.zip and move Oabi Remote.app to the Applications folder.
+2. Open the app. The app is not signed with an Apple certificate, so the first time macOS says it can't check the developer.
+3. Open System Settings, Privacy & Security, go down to the message about Oabi Remote and choose Open Anyway, then confirm. macOS remembers this.
 
 ## Connect
 
-1. On the PC, open the **Oabi Remote** NVDA add-on, choose to be controlled, and enter a connection key.
-2. On the Mac, enter exactly the same key, including spaces. The limit is 128 UTF-8 bytes.
-3. Choose **Connection type**, then **Connect**. Once the PC is present, choose **Control the computer**. Use the toggle hotkey or **Stop controlling** to return to the Mac.
+1. On the Windows computer, in NVDA open Tools, Oabi Remote, Connect, choose "Allow this computer to be controlled" and enter a key.
+2. On the Mac, enter the same key (up to 128 bytes; spaces count).
+3. Choose the Connection type. Both computers should choose the same type.
+4. Press Connect. When the other computer is in, press "Control the computer". Your keys now go to Windows. Press it again, or the toggle key, to come back to the Mac.
 
-| Connection type | What it allows |
-| --- | --- |
-| Normal connection | Keyboard, remote NVDA audio and clipboard. This is the default. |
-| Connection with Both microphone and file transfer | Also allows two-way voice and file transfer when the PC allows them. |
-| Connection with Microphone only | Also allows two-way voice when the PC allows it. |
-| Connection with File transfer only | Also allows file transfer when the PC allows it. |
-| Connection with old Remote | Use with plain NVDA Remote Access. Set its relay to `oabi.net` with port `6837` and enter the same key. |
+One key works for one pair only. If someone already uses the key, the app tells you to choose another key.
 
-Microphone capture starts off every time you connect or reconnect. Choose **Turn microphone on** and grant microphone access to transmit your voice. **Mute remote** stops remote NVDA audio and incoming voice. **Send clipboard** sends the Mac’s clipboard text. Clipboard text sent by the PC appears in the Mac clipboard.
+## Connection type
 
-Choose **Send file** to select one file up to 700 MB (734,003,200 bytes). The other side must accept. When the PC offers a file, choose **Yes** to save it under a unique name in Downloads. The file status shows progress and **Cancel file transfer** asks before stopping the job.
+- Normal connection: control only (keys, NVDA speech, clipboard). This is the default.
+- Connection with Both microphone and file transfer: control, plus talking through the microphone and sending files.
+- Connection with Microphone only: control plus the microphone.
+- Connection with File transfer only: control plus sending files.
+- Connection with old Remote: for a Windows computer that doesn't have the Oabi Remote add-on but uses plain NVDA Remote. That computer must use the server oabi.net, port 6837, and the same key. Control only. The new connection types are safer, because the key itself is never sent to the server, so use "Connection with old Remote" only when you need it.
 
-## Keyboard and VoiceOver
+The microphone and file transfer work only when both computers allow them.
 
-**App Only** captures keys while Oabi Remote has focus. **Whole Session** captures keys anywhere after you grant **Accessibility** access in System Settings. **Caps Lock** as an NVDA key in chords requires **Input Monitoring**. Choose **Insert** if your keyboard provides it, or choose **Caps Lock**. You can change the remote mapping of left and right modifiers in **Custom Keymap**.
+## Microphone, files and clipboard
 
-**F12** is the default global control toggle. The other option is **Control+Command+backtick**. Use **Send F12** to send a plain F12 to Windows. The following shortcuts use the selected NVDA key and the physical **Option** key (Alt). While control is off, they work with Oabi Remote in focus.
+- The microphone is always off when you connect. Turn it on yourself. The first time, macOS asks for permission to use the microphone.
+- Send file: one file at a time, up to 700 MB. The other side is asked first. When Windows sends you a file, the app asks you; Yes saves it in your Downloads folder.
+- Send clipboard sends the Mac's clipboard text to Windows. Text that Windows sends is put on the Mac's clipboard.
+- Mute remote stops speaking what the Windows computer says.
+- Send Control+Alt+Delete sends Control+Alt+Delete to Windows.
 
-| Shortcut | Action |
-| --- | --- |
-| NVDA+Option+Tab | Toggle control |
-| NVDA+Option+M | Toggle microphone |
-| NVDA+Option+F | Send a file |
-| NVDA+Option+End | Send clipboard text |
-| NVDA+Option+Home | Toggle remote mute |
-| NVDA+Option+Forward Delete | Send Control+Alt+Delete |
-| NVDA+Option+Page Down | Disconnect |
+## Keys
 
-Choose **VoiceOver** or **TTS** under **Speech Output**. The app uses the Mac’s preferred language for its interface and announcements.
+The NVDA key can be Insert or Caps Lock (setting "NVDA key"). Option is Alt. These keys stay on the Mac and are not sent to Windows:
 
-## Build and verification
+- NVDA+Option+Tab: control the computer / stop controlling
+- NVDA+Option+M: microphone on or off
+- NVDA+Option+F: send a file
+- NVDA+Option+End: send clipboard
+- NVDA+Option+Home: mute or unmute remote
+- NVDA+Option+Delete (Forward Delete): send Control+Alt+Delete
+- NVDA+Option+Page Down: disconnect
 
-On macOS with Xcode 16 and Swift 6:
+Toggle key: F12 (default) or Control+Command+backtick also switches control on and off. Use the "Send F12" button to send F12 to Windows.
 
-```bash
-swift build
-swift test
-./scripts/build_app.sh
-./scripts/build_dmg.sh
-```
+Key capture: "App only" takes the keys only while the Oabi Remote window is in front. "Whole session" takes them everywhere, and needs Accessibility permission in System Settings. Using Caps Lock as the NVDA key together with other keys needs Input Monitoring permission. Custom Keymap sets which Windows key each Mac modifier key becomes (by default Command is Alt and Option is the Windows key).
 
-The build workflow uses Xcode 16.4 on `macos-15` and uploads a ZIP of the universal app. The release workflow packages `Oabi_Remote.dmg` and publishes the Sparkle appcast on `gh-pages`. See [packaging](docs/packaging.md) and [releases](docs/releases.md).
+## Speech
 
-The port was written on Windows without a macOS Swift toolchain. Swift compilation, XCTest, packaging and signing have yet to run on macOS. Live testing still needs a Mac and a Windows NVDA peer to verify VoiceOver and keyboard capture, microphone and playback, clipboard, transfer and cancellation, reconnect and key release, legacy mode, and Sparkle updates.
+Choose VoiceOver or TTS (the Mac's voice) under Speech Output. The app is in Thai when the Mac's language is Thai.
 
-## Licenses and sounds
+## Not tested yet
 
-Oabi Remote is licensed under [GPL-2](LICENSE). The bundled NVDA wave files come from [NVDA’s source/waves](https://github.com/nvaccess/nvda/tree/master/source/waves), licensed under the GNU General Public License v2. The session cues come from the Oabi Remote NVDA add-on. The portable Opus 1.5.2 sources retain [Xiph.Org’s license](Sources/COpus/COPYING).
+This version was built and its automatic tests passed, but it has not yet been tried on a real Mac: VoiceOver, keys, microphone, files and updates still need testing. Please tell us what doesn't work.
+
+## Licence
+
+GPL-2 (see LICENSE). NVDA's sounds come from NVDA (GPL-2). The connection sounds come from the Oabi Remote NVDA add-on. Opus 1.5.2 is under the Xiph.Org licence.
