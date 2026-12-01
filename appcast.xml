@@ -9,15 +9,15 @@
     <language>en</language>
     <item>
       <title>Version 1.0.2</title>
-      <pubDate>Tue, 01 Dec 2026 04:54:48 +0000</pubDate>
-      <sparkle:version>5</sparkle:version>
+      <pubDate>Tue, 01 Dec 2026 05:02:54 +0000</pubDate>
+      <sparkle:version>6</sparkle:version>
       <sparkle:shortVersionString>1.0.2</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <enclosure
         url="https://github.com/oabi-siriwat/OabiRemoteMac/releases/download/v1.0.2/Oabi_Remote.dmg"
-        length="4065890"
+        length="4066896"
         type="application/octet-stream"
-        sparkle:edSignature="qbJwhe1OWdlSpnLr58kuRNjvrXkI9hIS6VSDtJ22paj/9rHY9hHnNlGOgRmb7+qIM3blx9mFJBPNLFIQMua6Aw==" />
+        sparkle:edSignature="zzmwrPREjYuVZRZQKzVmzThs34FcE3GLE6uEpIqDO1ai6ecRXIRp9pHirh9G7GwnOqL9M5CNvoTrS/xyWgUdCA==" />
     </item>
   </channel>
 </rss>
