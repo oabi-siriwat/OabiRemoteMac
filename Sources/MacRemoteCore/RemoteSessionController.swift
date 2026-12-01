@@ -26,6 +26,8 @@ public final class RemoteSessionController: ObservableObject {
     @Published public private(set) var effectivePrivacy: OabiPrivacy = .control
     @Published public private(set) var micOn = false
     @Published public private(set) var muted = false
+    /// Silences the other computer's microphone here (user 2026-12-01: "Mute remote" no longer does this)
+    @Published public private(set) var otherMicMuted = false
     @Published public private(set) var fileStatus: OabiFileStatus?
     @Published public private(set) var nvdaKey: OabiNVDAKey
     @Published public var dialog: OabiDialog?
@@ -250,6 +252,7 @@ public final class RemoteSessionController: ObservableObject {
         soundPlayer.stopRemoteSounds()
         play(.disconnected)
         muted = false
+        otherMicMuted = false
         if error == nil {
             dialog = nil
             announce("disconnected")
@@ -392,8 +395,11 @@ public final class RemoteSessionController: ObservableObject {
             let name = Self.waveName(fromRemotePath: path)
             let lower = name.lowercased()
             switch lower {
-            case "connected", "controlled", "disconnected", "peerjoined", "peerleft", "clipboardsent", "clipboardreceived":
-                soundPlayer.playWave(named: "Oabi/" + lower)
+            // cue names of add-on 1.1 and older; 1.2 plays NVDA Remote's own names, which exist here as they are
+            case "peerjoined": soundPlayer.playWave(named: "controlling")
+            case "peerleft": soundPlayer.playWave(named: "disconnected")
+            case "clipboardsent": soundPlayer.playWave(named: "clipboardPush")
+            case "clipboardreceived": soundPlayer.playWave(named: "clipboardReceive")
             default:
                 soundPlayer.playWave(named: name)
             }
@@ -500,7 +506,7 @@ public final class RemoteSessionController: ObservableObject {
         } else if playback == nil {
             let id = UUID()
             voicePlaybackID = id
-            let direction = OabiVoiceDirection(key: configuration.key, room: room, capture: false, muted: muted) { [weak self] in
+            let direction = OabiVoiceDirection(key: configuration.key, room: room, capture: false, muted: otherMicMuted) { [weak self] in
                 Task { @MainActor in
                     if let self, self.voicePlaybackID == id { self.announce("playback_unavailable") }
                 }
@@ -568,8 +574,15 @@ public final class RemoteSessionController: ObservableObject {
             textSpeaker.stop()
             soundPlayer.stopRemoteSounds()
         }
-        playback?.setMuted(muted)
         announce(muted ? "remote_muted" : "remote_unmuted")
+    }
+
+    public func toggleOtherMicrophone() {
+        guard isJoined else { return }
+        guard micAvailable else { announce("mic_unavailable"); return }
+        otherMicMuted.toggle()
+        playback?.setMuted(otherMicMuted)
+        announce(otherMicMuted ? "other_mic_muted" : "other_mic_unmuted")
     }
 
     public func chooseFile() {
@@ -659,6 +672,7 @@ public final class RemoteSessionController: ObservableObject {
         case .file: chooseFile()
         case .clipboard: Task { await pushClipboard() }
         case .mute: toggleMute()
+        case .otherMic: toggleOtherMicrophone()
         case .sas: Task { await sendCtrlAltDelete() }
         case .disconnect: Task { await disconnect() }
         }
@@ -764,7 +778,7 @@ public final class RemoteSessionController: ObservableObject {
         dialog = .message(id: UUID(), title: OabiText.get(title), text: text)
     }
 
-    private func play(_ cue: RemoteSoundCue) { soundPlayer.playCue(named: cue.rawValue) }
+    private func play(_ cue: RemoteSoundCue) { soundPlayer.playCue(named: cue.waveName) }
 
     private func announce(_ key: String, _ argument: String? = nil) {
         announceText(argument.map { OabiText.get(key, $0) } ?? OabiText.get(key))

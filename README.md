@@ -46,6 +46,7 @@ The microphone and file transfer work only when both computers allow them.
 - Send file: one file at a time, up to 700 MB. The other side is asked first. When Windows sends you a file, the app asks you; Yes saves it in your Downloads folder.
 - Send clipboard sends the Mac's clipboard text to Windows. Text that Windows sends is put on the Mac's clipboard.
 - Mute remote stops speaking what the Windows computer says.
+- Mute the other computer's microphone silences the Windows computer's microphone on this Mac.
 - Send Control+Alt+Delete sends Control+Alt+Delete to Windows.
 
 ## Keys
@@ -56,7 +57,7 @@ The keys are the same as in VO NVDA Remote:
 - Caps Lock is the NVDA key on Windows while you control it. On the Windows computer, NVDA's "Use Caps Lock as an NVDA modifier key" must be on (NVDA settings, Keyboard).
 - Command is Alt, left Option is the Windows key and right Option is the Applications key (change it in Custom Keymap). So Command+F4 on the Mac is Alt+F4 on Windows.
 
-The commands are in the Remote menu in the menu bar (VO+M, then go to Remote), and also as buttons in the window. The menu has: Control the computer / Stop controlling, Microphone on or off, Send file, Send clipboard, Mute or unmute remote, Send Control+Alt+Delete, Disconnect. While you control Windows your keys go to Windows, so press F12 first to come back to the Mac.
+The commands are in the Remote menu in the menu bar (VO+M, then go to Remote), and also as buttons in the window. The menu has: Control the computer / Stop controlling, Microphone on or off, Send file, Send clipboard, Mute or unmute remote, Mute or unmute the other computer's microphone, Send Control+Alt+Delete, Disconnect. While you control Windows your keys go to Windows, so press F12 first to come back to the Mac.
 
 Key capture: "App only" takes the keys only while the Oabi Remote window is in front. "Whole session" takes them everywhere, and needs Accessibility permission in System Settings. Using Caps Lock together with other keys needs Input Monitoring permission.
 

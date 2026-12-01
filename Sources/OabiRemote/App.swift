@@ -64,6 +64,8 @@ private struct RemoteMenu: View {
             .disabled(!controller.hasComputer)
         Button(OabiText.get(controller.muted ? "unmute_remote" : "mute_remote")) { controller.run(.mute) }
             .disabled(!controller.hasComputer)
+        Button(OabiText.get(controller.otherMicMuted ? "unmute_other_mic" : "mute_other_mic")) { controller.run(.otherMic) }
+            .disabled(!controller.micAvailable)
         Button(OabiText.get("send_sas")) { controller.run(.sas) }
             .disabled(!controller.hasComputer)
         Divider()

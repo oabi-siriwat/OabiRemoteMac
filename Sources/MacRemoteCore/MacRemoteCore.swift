@@ -289,7 +289,7 @@ public enum OabiNVDAKey: String, CaseIterable, Codable, Sendable {
 }
 
 public enum OabiLocalCommand: Sendable {
-    case control, mic, file, clipboard, mute, sas, disconnect
+    case control, mic, file, clipboard, mute, otherMic, sas, disconnect
 }
 
 public struct KeyboardRoutingConfiguration: Equatable, Sendable {
@@ -458,13 +458,26 @@ public extension TextSpeaking {
 
 /// Oabi session cues and existing NVDA error cue, named after the wave files in NVDA's `waves` folder.
 public enum RemoteSoundCue: String, CaseIterable, Sendable {
-    case connected = "Oabi/connected"
-    case disconnected = "Oabi/disconnected"
-    case peerJoined = "Oabi/peerJoined"
-    case peerLeft = "Oabi/peerLeft"
-    case clipboardPush = "Oabi/clipboardSent"
-    case clipboardReceive = "Oabi/clipboardReceived"
+    case connected
+    case disconnected
+    case peerJoined
+    case peerLeft
+    case clipboardPush
+    case clipboardReceive
     case error
+
+    /// The wave played for this cue: the user's own set, named as in NVDA Remote (2026-12-01):
+    /// the computers meet = controlling, a computer leaves = disconnected.
+    public var waveName: String {
+        switch self {
+        case .connected: "connected"
+        case .disconnected, .peerLeft: "disconnected"
+        case .peerJoined: "controlling"
+        case .clipboardPush: "clipboardPush"
+        case .clipboardReceive: "clipboardReceive"
+        case .error: "error"
+        }
+    }
 }
 
 @MainActor

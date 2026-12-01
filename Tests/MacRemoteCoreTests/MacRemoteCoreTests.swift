@@ -1021,7 +1021,7 @@ final class MacRemoteCoreTests: XCTestCase {
         transport.emit(.message(.init(message: .tone(hz: 880, length: 40, left: 50, right: 50))))
         await settle()
 
-        XCTAssertEqual(soundPlayer.waves, ["Oabi/connected", "focusMode"])
+        XCTAssertEqual(soundPlayer.waves, ["connected", "focusMode"])
         XCTAssertEqual(soundPlayer.tones.count, 1)
         XCTAssertEqual(soundPlayer.tones.first?.hz, 880)
         XCTAssertEqual(soundPlayer.tones.first?.length, 40)
@@ -1048,7 +1048,7 @@ final class MacRemoteCoreTests: XCTestCase {
         transport.emit(.disconnected(nil))
         await settle()
 
-        XCTAssertEqual(soundPlayer.waves, ["Oabi/connected", "Oabi/peerJoined", "Oabi/clipboardReceived", "Oabi/peerLeft", "Oabi/disconnected"])
+        XCTAssertEqual(soundPlayer.waves, ["connected", "controlling", "clipboardReceive", "disconnected", "disconnected"])
     }
 
     @MainActor
@@ -1063,7 +1063,7 @@ final class MacRemoteCoreTests: XCTestCase {
         transport.emit(.disconnected("Connection reset"))
         await settle()
 
-        XCTAssertEqual(soundPlayer.waves, ["Oabi/connected", "Oabi/disconnected"])
+        XCTAssertEqual(soundPlayer.waves, ["connected", "disconnected"])
         XCTAssertEqual(controller.snapshot.phase, .reconnecting)
     }
 
