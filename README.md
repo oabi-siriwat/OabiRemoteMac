@@ -64,10 +64,6 @@ Key capture: "App only" takes the keys only while the Oabi Remote window is in f
 
 Choose VoiceOver or TTS (the Mac's voice) under Speech Output. The app is in Thai when the Mac's language is Thai.
 
-## Not tested yet
-
-This version was built and its automatic tests passed, but it has not yet been tried on a real Mac: VoiceOver, keys, microphone, files and updates still need testing. Please tell us what doesn't work.
-
 ## Licence
 
 GPL-2 (see LICENSE). NVDA's sounds come from NVDA (GPL-2). The connection sounds come from the Oabi Remote NVDA add-on. Opus 1.5.2 is under the Xiph.Org licence.
