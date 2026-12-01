@@ -173,7 +173,7 @@ struct ContentView: View {
 /// Shown only from Help > About Oabi Remote, in its own window.
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.2"
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.3"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
