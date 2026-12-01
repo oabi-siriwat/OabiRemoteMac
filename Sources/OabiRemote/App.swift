@@ -15,7 +15,8 @@ struct OabiRemoteApp: App {
                 .frame(minWidth: 520, idealWidth: 600, minHeight: 560, idealHeight: 720)
         }
         .commands {
-            CommandGroup(after: .appInfo) {
+            // The system About item is replaced: About lives only in the Help menu (one place, one text).
+            CommandGroup(replacing: .appInfo) {
                 Button(OabiText.mac("Check for Updates…", "ตรวจสอบการอัปเดต…")) {
                     sparkleController.checkForUpdates()
                 }
@@ -24,7 +25,24 @@ struct OabiRemoteApp: App {
             CommandMenu(OabiText.mac("Remote", "รีโมต")) {
                 RemoteMenu(controller: controller)
             }
+            CommandGroup(replacing: .help) {
+                AboutMenuItem()
+            }
         }
+        Window(OabiText.mac("About Oabi Remote", "เกี่ยวกับ Oabi Remote"), id: aboutWindowID) {
+            AboutView()
+        }
+        .windowResizability(.contentSize)
+    }
+}
+
+let aboutWindowID = "about"
+
+private struct AboutMenuItem: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button(OabiText.mac("About Oabi Remote", "เกี่ยวกับ Oabi Remote")) { openWindow(id: aboutWindowID) }
     }
 }
 

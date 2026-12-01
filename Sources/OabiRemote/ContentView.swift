@@ -8,7 +8,6 @@ struct ContentView: View {
 
     @State private var key = ""
     @State private var privacy: OabiPrivacy = .control
-    @State private var showingAbout = false
     @State private var showingEventLog = false
     @State private var showingKeymap = false
     @State private var showingCalibration = false
@@ -25,7 +24,6 @@ struct ContentView: View {
         }
         .formStyle(.grouped)
         .alert(item: $controller.dialog) { item in alert(item) }
-        .sheet(isPresented: $showingAbout) { AboutView() }
         .sheet(isPresented: $showingEventLog) { EventLogView(controller: controller) }
         .sheet(isPresented: $showingKeymap) {
             KeymapEditorSheet(initialMapping: controller.snapshot.modifierMapping, onSave: controller.setModifierMapping)
@@ -137,7 +135,6 @@ struct ContentView: View {
             Button(OabiText.mac("Custom Keymap…", "กำหนดการแมปปุ่ม…")) { showingKeymap = true }
             Button(OabiText.mac("Event Flow", "บันทึกเหตุการณ์")) { showingEventLog = true }
             Button(OabiText.mac("Calibration", "ทดสอบการจับคีย์")) { showingCalibration = true }
-            Button(OabiText.mac("About Oabi Remote", "เกี่ยวกับ Oabi Remote")) { showingAbout = true }
         }
         .disabled(controlling)
     }
@@ -173,9 +170,10 @@ struct ContentView: View {
     }
 }
 
-private struct AboutView: View {
+/// Shown only from Help > About Oabi Remote, in its own window.
+struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.1"
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.2"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
