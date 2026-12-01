@@ -4,20 +4,20 @@
      xmlns:dc="http://purl.org/dc/elements/1.1/">
   <channel>
     <title>Oabi Remote Updates</title>
-    <link>https://github.com/oabi-siriwat/OabiRemoteMac/releases/download/v1.0.1/Oabi_Remote.dmg</link>
+    <link>https://github.com/oabi-siriwat/OabiRemoteMac/releases/download/v1.0.2/Oabi_Remote.dmg</link>
     <description>Release feed for Oabi Remote</description>
     <language>en</language>
     <item>
-      <title>Version 1.0.1</title>
-      <pubDate>Sat, 28 Nov 2026 05:25:25 +0000</pubDate>
-      <sparkle:version>4</sparkle:version>
-      <sparkle:shortVersionString>1.0.1</sparkle:shortVersionString>
+      <title>Version 1.0.2</title>
+      <pubDate>Tue, 01 Dec 2026 04:54:48 +0000</pubDate>
+      <sparkle:version>5</sparkle:version>
+      <sparkle:shortVersionString>1.0.2</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <enclosure
-        url="https://github.com/oabi-siriwat/OabiRemoteMac/releases/download/v1.0.1/Oabi_Remote.dmg"
-        length="4058807"
+        url="https://github.com/oabi-siriwat/OabiRemoteMac/releases/download/v1.0.2/Oabi_Remote.dmg"
+        length="4065890"
         type="application/octet-stream"
-        sparkle:edSignature="5dnNomPGc885By9JtmosPAHr7wWfTWpLHxGzvTB3swJZ8ZjTNilId0eFoS23mu434spv3xsJK5Reuu1KbD0RDQ==" />
+        sparkle:edSignature="qbJwhe1OWdlSpnLr58kuRNjvrXkI9hIS6VSDtJ22paj/9rHY9hHnNlGOgRmb7+qIM3blx9mFJBPNLFIQMua6Aw==" />
     </item>
   </channel>
 </rss>
