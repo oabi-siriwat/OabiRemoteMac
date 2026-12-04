@@ -123,7 +123,7 @@ final class MacRemoteCoreTests: XCTestCase {
         await settle()
 
         XCTAssertEqual(controller.snapshot.latestAnnouncement, "focused on desktop")
-        XCTAssertEqual(announcer.messages, [OabiText.get("connecting"), OabiText.get("connected"), "focused on desktop"])
+        XCTAssertEqual(announcer.messages, [OabiText.get("connecting"), OabiText.get("connected_with", OabiPrivacy.control.reportLabel), "focused on desktop"])
         XCTAssertTrue(textSpeaker.messages.isEmpty)
     }
 
@@ -150,7 +150,7 @@ final class MacRemoteCoreTests: XCTestCase {
         await settle()
 
         XCTAssertEqual(controller.snapshot.speechOutputMode, .tts)
-        XCTAssertEqual(textSpeaker.messages, [OabiText.get("connecting"), OabiText.get("connected"), "run dialog"])
+        XCTAssertEqual(textSpeaker.messages, [OabiText.get("connecting"), OabiText.get("connected_with", OabiPrivacy.control.reportLabel), "run dialog"])
         XCTAssertTrue(announcer.messages.isEmpty)
     }
 
@@ -1021,7 +1021,7 @@ final class MacRemoteCoreTests: XCTestCase {
         transport.emit(.message(.init(message: .tone(hz: 880, length: 40, left: 50, right: 50))))
         await settle()
 
-        XCTAssertEqual(soundPlayer.waves, ["connected", "focusMode"])
+        XCTAssertEqual(soundPlayer.waves, ["controlling", "focusMode"])
         XCTAssertEqual(soundPlayer.tones.count, 1)
         XCTAssertEqual(soundPlayer.tones.first?.hz, 880)
         XCTAssertEqual(soundPlayer.tones.first?.length, 40)
@@ -1063,7 +1063,7 @@ final class MacRemoteCoreTests: XCTestCase {
         transport.emit(.disconnected("Connection reset"))
         await settle()
 
-        XCTAssertEqual(soundPlayer.waves, ["connected", "disconnected"])
+        XCTAssertEqual(soundPlayer.waves, ["controlling", "disconnected"])
         XCTAssertEqual(controller.snapshot.phase, .reconnecting)
     }
 
