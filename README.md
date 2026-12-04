@@ -40,6 +40,8 @@ One key works for one pair only. If someone already uses the key, the app tells 
 
 The microphone and file transfer work only when both computers allow them.
 
+When you connect, the app says your connection type, for example "Connected with Normal connection", and the Windows computer's type when it joins, for example "Target connected with Normal connection, match", or "not match" when the two types differ.
+
 ## Microphone, files and clipboard
 
 - The microphone is always off when you connect. Turn it on yourself. The first time, macOS asks for permission to use the microphone.
