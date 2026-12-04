@@ -15,6 +15,15 @@ public enum OabiPrivacy: String, CaseIterable, Sendable {
         }
     }
 
+    /// The type in the connection report, worded as in the PC add-on 1.4 ("Connected with old Remote").
+    var reportLabel: String {
+        switch self {
+        case .normal: OabiText.get("report_both")
+        case .legacy: OabiText.get("report_legacy")
+        default: label
+        }
+    }
+
     public func channel(key: String) throws -> String {
         if self == .legacy { return key }
         return "oabi-" + (try OabiCrypto.derive(key, salt: Data("oabi-remote-room-v1".utf8), rounds: 100_000)).hex

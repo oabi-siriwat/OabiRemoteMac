@@ -366,7 +366,13 @@ public final class RemoteSessionController: ObservableObject {
         case let .oabi(type, fields):
             guard let origin = envelope.origin, let peer = snapshot.peers.first(where: { $0.id == origin }) else { return }
             if type == .privacy, let privacy = fields.string("privacy").flatMap(OabiPrivacy.init(rawValue:)) {
+                let newPeer = privacyByPeer[origin] == nil
                 privacyByPeer[origin] = privacy
+                if newPeer {
+                    // the computer that joined later may not have sent its type yet: answer it
+                    sendPrivacy()
+                    reportPeer(privacy)
+                }
                 applyPrivacy()
             } else if peer.connectionType == .slave {
                 fileJobs?.receive(type, peer: origin, fields: fields)
@@ -441,9 +447,32 @@ public final class RemoteSessionController: ObservableObject {
             sendBraille()
             sendPrivacy()
         }
-        play(.connected)
-        announce("connected")
+        // As in NVDA Remote (and the PC add-on 1.4): when the computer is already waiting, the "controlling"
+        // sound (the two have met) is what is heard, not "connected"
+        play(snapshot.peers.isEmpty ? .connected : .peerJoined)
+        announce("connected_with", configuration.privacy.reportLabel)
+        snapshot.peers.forEach { watchPeer($0) }
         computerReturned()
+    }
+
+    // Connection report (as the PC add-on 1.4): "Target connected with Normal connection, match". A plain NVDA
+    // Remote never sends oabi_privacy, so in an old-Remote room a computer silent for 3 s is reported as old Remote.
+    private func reportPeer(_ privacy: OabiPrivacy) {
+        guard let configuration = activeConfiguration else { return }
+        let result = OabiText.get(privacy == configuration.privacy ? "match" : "not_match")
+        announceText(OabiText.get("target_connected_with", privacy.reportLabel) + ", " + result)
+    }
+
+    private func watchPeer(_ client: RemoteClientDescriptor) {
+        guard activeConfiguration?.privacy == .legacy, client.connectionType == .slave else { return }
+        let id = client.id
+        let currentRoom = room
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard let self, self.isJoined, self.room == currentRoom,
+                  self.snapshot.peers.contains(where: { $0.id == id }), self.privacyByPeer[id] == nil else { return }
+            self.reportPeer(.legacy)
+        }
     }
 
     private func peerJoined(_ client: RemoteClientDescriptor) {
@@ -454,6 +483,7 @@ public final class RemoteSessionController: ObservableObject {
         sendBraille()
         sendPrivacy()
         applyPrivacy()
+        watchPeer(client)
         computerReturned()
     }
 
@@ -517,7 +547,10 @@ public final class RemoteSessionController: ObservableObject {
         if before.allowsFiles, !filesAvailable { fileJobs?.privacyLost() }
         if negotiated, reportedPrivacy != effectivePrivacy {
             reportedPrivacy = effectivePrivacy
-            announce("connection_privacy", effectivePrivacy.label)
+            // after "..., match" this only repeats it; said when the types differ, to tell what really works
+            if privacyByPeer.values.contains(where: { $0 != configuration.privacy }) {
+                announce("connection_privacy", effectivePrivacy.label)
+            }
         }
     }
 
