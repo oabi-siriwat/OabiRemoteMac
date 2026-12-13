@@ -17,6 +17,7 @@ public final class NVDAProtocolTransport: RemoteTransporting, @unchecked Sendabl
     private let queue = DispatchQueue(label: "net.oabi.remote.relay")
     private var connection: NWConnection?
     private var generation = 0
+    private var viable = true
     private var receiveBuffer = Data()
     private static let maxLineBytes = 4 * 1024 * 1024
 
@@ -38,8 +39,8 @@ public final class NVDAProtocolTransport: RemoteTransporting, @unchecked Sendabl
         let attempt = generation
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
-        tcp.enableKeepalive = true
         tcp.connectionTimeout = 5
+        tcp.detectDeadLink()
         let tls = NWProtocolTLS.Options()
         configuration.host.withCString { name in
             sec_protocol_options_set_tls_server_name(tls.securityProtocolOptions, name)
@@ -60,6 +61,16 @@ public final class NVDAProtocolTransport: RemoteTransporting, @unchecked Sendabl
                 self.fail(nil)
             default:
                 break
+            }
+        }
+        socket.viabilityUpdateHandler = { [weak self] viable in
+            guard let self, self.generation == attempt else { return }
+            self.viable = viable
+            guard !viable else { return }
+            // Wi-Fi gone or changed: a short gap may heal, after that connect again
+            self.queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self, self.generation == attempt, !self.viable else { return }
+                self.fail(nil)
             }
         }
         socket.start(queue: queue)
@@ -132,9 +143,22 @@ public final class NVDAProtocolTransport: RemoteTransporting, @unchecked Sendabl
 
     private func close() {
         generation += 1
+        viable = true
         connection?.stateUpdateHandler = nil
+        connection?.viabilityUpdateHandler = nil
         connection?.cancel()
         connection = nil
         receiveBuffer.removeAll()
+    }
+}
+
+extension NWProtocolTCP.Options {
+    /// The system default notices a silently dead link only after about two hours; here it takes under a minute.
+    func detectDeadLink() {
+        enableKeepalive = true
+        keepaliveIdle = 30
+        keepaliveInterval = 5
+        keepaliveCount = 4
+        connectionDropTime = 30
     }
 }

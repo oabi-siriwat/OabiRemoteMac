@@ -24,6 +24,14 @@ struct ContentView: View {
         }
         .formStyle(.grouped)
         .alert(item: $controller.dialog) { item in alert(item) }
+        .onChange(of: controller.dialog?.id) { _, id in
+            // a question can't be seen or answered behind one of these sheets
+            if id != nil {
+                showingEventLog = false
+                showingKeymap = false
+                showingCalibration = false
+            }
+        }
         .sheet(isPresented: $showingEventLog) { EventLogView(controller: controller) }
         .sheet(isPresented: $showingKeymap) {
             KeymapEditorSheet(initialMapping: controller.snapshot.modifierMapping, onSave: controller.setModifierMapping)
@@ -73,6 +81,11 @@ struct ContentView: View {
                 }
                 Button(OabiText.get("send_clipboard")) { Task { await controller.pushClipboard() } }
                 Button(OabiText.get(controller.muted ? "unmute_remote" : "mute_remote")) { controller.toggleMute() }
+                if controller.micAvailable {
+                    Button(OabiText.get(controller.otherMicMuted ? "unmute_other_mic" : "mute_other_mic")) {
+                        controller.toggleOtherMicrophone()
+                    }
+                }
                 Button(OabiText.get("send_sas")) { Task { await controller.sendCtrlAltDelete() } }
                 Button(OabiText.mac("Send F12", "ส่ง F12")) {
                     Task {
@@ -82,7 +95,6 @@ struct ContentView: View {
                 }
                 Button(OabiText.mac("Copy Last Text", "คัดลอกข้อความล่าสุด")) { controller.copyLatestTextToClipboard() }
                     .disabled(controller.snapshot.latestAnnouncement == nil)
-                Button(OabiText.mac("Ping", "ทดสอบสัญญาณ")) { Task { await controller.sendPing() } }
             }
             if let transfer = controller.fileStatus {
                 if let progress = transfer.progress {

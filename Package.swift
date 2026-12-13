@@ -9,7 +9,6 @@ let package = Package(
     products: [
         .library(name: "RemoteProtocol", targets: ["RemoteProtocol"]),
         .library(name: "MacRemoteCore", targets: ["MacRemoteCore"]),
-        .library(name: "WindowsCompanionContract", targets: ["WindowsCompanionContract"]),
         .executable(name: "OabiRemote", targets: ["OabiRemote"]),
         .executable(name: "RelayProbe", targets: ["RelayProbe"]),
         .executable(name: "KeyCaptureProbe", targets: ["KeyCaptureProbe"]),
@@ -20,10 +19,6 @@ let package = Package(
     targets: [
         .target(
             name: "RemoteProtocol"
-        ),
-        .target(
-            name: "WindowsCompanionContract",
-            dependencies: ["RemoteProtocol"]
         ),
         // Opus 1.5.2 portable floating-point sources, with no SIMD or optional DNN.
         .target(
@@ -46,7 +41,7 @@ let package = Package(
         ),
         .target(
             name: "MacRemoteCore",
-            dependencies: ["RemoteProtocol", "WindowsCompanionContract", "COpus"]
+            dependencies: ["RemoteProtocol", "COpus"]
         ),
         .executableTarget(
             name: "OabiRemote",
@@ -72,7 +67,7 @@ let package = Package(
         ),
         .testTarget(
             name: "MacRemoteCoreTests",
-            dependencies: ["MacRemoteCore", "RemoteProtocol", "WindowsCompanionContract"]
+            dependencies: ["MacRemoteCore", "RemoteProtocol"]
         ),
     ]
 )

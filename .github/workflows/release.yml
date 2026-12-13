@@ -49,6 +49,13 @@ jobs:
             echo "feed=$FEED"
           } >> "$GITHUB_OUTPUT"
 
+      # Required: a release signed any other way makes every user lose the permissions again.
+      - name: Import the app's signing certificate
+        env:
+          MAC_SIGN_P12: ${{ secrets.MAC_SIGN_P12 }}
+          MAC_SIGN_PASSWORD: ${{ secrets.MAC_SIGN_PASSWORD }}
+        run: bash scripts/import_signing_cert.sh
+
       - name: Build app bundle
         env:
           APP_VERSION: ${{ steps.version.outputs.version }}

@@ -25,7 +25,7 @@ Use Xcode 16 / Swift 6. The universal app build targets arm64 and x86_64. Use th
 - `OabiWire.swift` handles PBKDF2 room identifiers, privacy intersection, AES-GCM layouts, RAS1, silence detection and jitter buffering. Only legacy uses the raw key as its channel. Never write connection keys, relay tokens or private packet contents to diagnostics.
 - `OabiVoice.swift` owns each audio direction on a serial queue. The voice handshake uses TCP port 6838 and negotiates UDP for RAS1 audio. Mic capture requires the user’s explicit toggle. `Sources/COpus` vendors the portable floating-point Opus 1.5.2 source list used by the NVDA add-on, with no architecture-specific code linked.
 - `OabiFileJobs` negotiates a single relay reservation and keeps UI state on the main actor. `OabiFileTransfer` performs cancellable HTTPS and authenticated record IO away from the UI. Incoming files are published under a unique name in Downloads after authentication.
-- `MacRemoteCore.swift` contains the CGEvent tap, app-only interception, HID Caps Lock handling, modifier translation and accessibility bridges. Local chords defer candidate modifiers until the next key identifies their destination.
+- `MacRemoteCore.swift` contains the CGEvent tap, app-only interception, HID Caps Lock handling, modifier translation and accessibility bridges.
 
 ## CI and release
 

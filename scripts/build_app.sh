@@ -104,9 +104,17 @@ fi
 touch "$CONTENTS_DIR/PkgInfo"
 printf 'APPL????' > "$CONTENTS_DIR/PkgInfo"
 
-# Produce a valid bundle signature even when no Developer ID certificate is configured.
-codesign --force --deep --sign - "$FRAMEWORKS_DIR/Sparkle.framework"
-codesign --force --sign - --entitlements "$ROOT_DIR/XcodeSupport/OabiRemote.entitlements" "$APP_DIR"
+# The app's own certificate when CI has it (scripts/import_signing_cert.sh), else an ad-hoc signature.
+APP_SIGN_IDENTITY="${APP_SIGN_IDENTITY:--}"
+codesign --force --deep --sign "$APP_SIGN_IDENTITY" "$FRAMEWORKS_DIR/Sparkle.framework"
+codesign --force --sign "$APP_SIGN_IDENTITY" --entitlements "$ROOT_DIR/XcodeSupport/OabiRemote.entitlements" "$APP_DIR"
 codesign --verify --deep --strict --verbose=2 "$APP_DIR"
+if [[ "$APP_SIGN_IDENTITY" != "-" ]]; then
+  # macOS ties the permissions to this requirement: it must name the certificate, not this one build.
+  REQUIREMENT="$(codesign -d -r- "$APP_DIR" 2>&1)"
+  echo "$REQUIREMENT"
+  grep -q 'certificate' <<< "$REQUIREMENT"
+  if grep -q 'cdhash' <<< "$REQUIREMENT"; then exit 1; fi
+fi
 
 echo "Created app bundle at: $APP_DIR"

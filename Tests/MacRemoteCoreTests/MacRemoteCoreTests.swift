@@ -1089,6 +1089,98 @@ final class MacRemoteCoreTests: XCTestCase {
         XCTAssertTrue(controller.snapshot.eventLog.contains { $0.message == OabiText.get("mac_decode_error") })
     }
 
+    @MainActor
+    func testIncomingFileTakesControlBackAndSaysSo() async {
+        let transport = MockTransport()
+        let announcer = MockAnnouncer()
+        let keyCapture = MockKeyCapture()
+        let controller = RemoteSessionController(
+            transport: transport, announcer: announcer, soundPlayer: MockSoundPlayer(), clipboard: MockClipboard(),
+            keyCapture: keyCapture, permissionChecker: MockPermissionChecker(isTrusted: true),
+            globalHotKeyManager: MockGlobalHotKeyManager(), settingsStore: MockSettingsStore()
+        )
+        await controller.connect(key: "room", privacy: .files)
+        await settle()
+        transport.emit(.message(.init(origin: 1, message: .oabi(.privacy, ["privacy": .string("files")]))))
+        await settle()
+        controller.toggleControl()
+        XCTAssertEqual(controller.snapshot.phase, .controlling)
+
+        let reservation = String(repeating: "a", count: 32)
+        let sender = String(repeating: "b", count: 32)
+        transport.emit(.message(.init(origin: 1, message: .oabi(.transferBusy, [
+            "busy": .bool(true), "reservation": .string(reservation), "node": .string(sender),
+        ]))))
+        await settle()
+        var node: String?
+        for envelope in transport.sentMessages {
+            if case let .oabi(.transferBusy, fields) = envelope.message { node = fields.string("node") }
+        }
+        guard let node else { return XCTFail("The reservation should be acknowledged") }
+        transport.emit(.message(.init(origin: 1, message: .oabi(.fileOffer, [
+            "target": .string(node), "reservation": .string(reservation), "name": .string("a.txt"), "size": .number(5),
+        ]))))
+        await settle()
+
+        XCTAssertEqual(controller.snapshot.phase, .connected)
+        XCTAssertEqual(controller.dialog?.id, "receive-" + reservation)
+        XCTAssertEqual(announcer.messages.last, OabiText.get("mac_controlling_local") + ". "
+                       + OabiText.get("mac_file_incoming", "a.txt"))
+    }
+
+    @MainActor
+    func testUnreachableServerIsReportedOnce() async {
+        let transport = MockTransport(reachable: false)
+        let controller = makeController(transport: transport, keyCapture: MockKeyCapture())
+        await controller.connect(using: sampleConfiguration())
+        transport.emit(.disconnected("offline"))
+        await settle()
+        transport.emit(.disconnected("offline"))
+        await settle()
+        XCTAssertEqual(controller.snapshot.phase, .reconnecting)
+        XCTAssertEqual(controller.snapshot.eventLog.filter { $0.message == OabiText.get("mac_connect_failed") }.count, 1)
+        await controller.disconnect()
+    }
+
+    @MainActor
+    func testHeldToggleKeyDoesNotStopControlAgain() {
+        let capture = EventTapKeyCapture()
+        var events: [CapturedKeyEvent] = []
+        capture.onKeyEvent = { events.append($0) }
+        capture.scope = .session
+        // F12 started control and is still down: only repeats arrive, then the release
+        XCTAssertTrue(capture.process(keyCode: 111, kind: .keyDown, flags: 0, isRepeat: true, eventTime: 0))
+        XCTAssertTrue(events.isEmpty)
+        XCTAssertTrue(capture.process(keyCode: 111, kind: .keyUp, flags: 0, isRepeat: false, eventTime: 0))
+        events.removeAll()
+        // a new press stops control, its own repeats don't count as more presses
+        _ = capture.process(keyCode: 111, kind: .keyDown, flags: 0, isRepeat: false, eventTime: 0)
+        _ = capture.process(keyCode: 111, kind: .keyDown, flags: 0, isRepeat: true, eventTime: 0)
+        XCTAssertEqual(events.map(\.isToggleHotKey), [true, false])
+        // other keys still repeat
+        events.removeAll()
+        _ = capture.process(keyCode: 124, kind: .keyDown, flags: 0, isRepeat: false, eventTime: 0)
+        _ = capture.process(keyCode: 124, kind: .keyDown, flags: 0, isRepeat: true, eventTime: 0)
+        XCTAssertEqual(events.map(\.pressed), [true, true])
+        capture.scope = nil
+        XCTAssertFalse(capture.process(keyCode: 124, kind: .keyDown, flags: 0, isRepeat: false, eventTime: 0))
+    }
+
+    func testPlaybackRetryReportsOnceAfterThreeFailures() {
+        var retry = PlaybackRetry()
+        XCTAssertFalse(retry.failed(at: 10))
+        XCTAssertEqual(retry.next, 11)
+        XCTAssertFalse(retry.failed(at: 11))
+        XCTAssertTrue(retry.failed(at: 12))
+        XCTAssertFalse(retry.failed(at: 13))
+    }
+
+    func testThaiTextGetsAThaiVoice() {
+        XCTAssertEqual(SystemTextSpeaker.language(for: "ถังขยะ Desktop", preferred: "en-US"), "th-TH")
+        XCTAssertEqual(SystemTextSpeaker.language(for: "Desktop", preferred: "en-US"), "en-US")
+        XCTAssertEqual(SystemTextSpeaker.language(for: "Desktop", preferred: "th-TH"), "th-TH")
+    }
+
     private func sampleConfiguration() -> RemoteConnectionConfiguration {
         .init(key: "room")
     }
@@ -1465,8 +1557,11 @@ private final class MockTransport: RemoteTransporting, @unchecked Sendable {
     private let clients: [RemoteClientDescriptor]
     private var storage: [RemoteEnvelope] = []
 
-    init(clients: [RemoteClientDescriptor] = [.init(id: 1, connectionType: .slave)]) {
+    private let reachable: Bool
+
+    init(clients: [RemoteClientDescriptor] = [.init(id: 1, connectionType: .slave)], reachable: Bool = true) {
         self.clients = clients
+        self.reachable = reachable
     }
 
     var sentMessages: [RemoteEnvelope] {
@@ -1474,7 +1569,7 @@ private final class MockTransport: RemoteTransporting, @unchecked Sendable {
     }
 
     func connect(to configuration: RemoteConnectionConfiguration) async throws {
-        onEvent?(.connected)
+        if reachable { onEvent?(.connected) }
     }
 
     func send(_ envelope: RemoteEnvelope) async throws {

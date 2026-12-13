@@ -540,13 +540,6 @@ public protocol KeyCaptureManaging: AnyObject {
     func start(scope: KeyCaptureScope) -> Bool
     func stop()
     func updateKeyboardRouting(_ configuration: KeyboardRoutingConfiguration)
-    func enableLocalCommands(_ enabled: Bool)
-    func setLocalCommandHandler(_ handler: @escaping (OabiLocalCommand) -> Void)
-}
-
-public extension KeyCaptureManaging {
-    func enableLocalCommands(_ enabled: Bool) {}
-    func setLocalCommandHandler(_ handler: @escaping (OabiLocalCommand) -> Void) {}
 }
 
 @MainActor
@@ -561,6 +554,12 @@ public protocol GlobalHotKeyManaging: AnyObject {
     var displayName: String { get }
     func register(hotKey: ToggleHotKey)
     func unregister()
+    /// The toggle key has just stopped control and may still be held down: its repeats must not start it again.
+    func ignoreUntilReleased()
+}
+
+public extension GlobalHotKeyManaging {
+    func ignoreUntilReleased() {}
 }
 
 public protocol RemoteSettingsStoring: AnyObject, Sendable {
@@ -709,8 +708,13 @@ public final class SystemTextSpeaker: TextSpeaking {
 
     public func speak(_ text: String) {
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: Locale.preferredLanguages.first ?? "en")
+        utterance.voice = AVSpeechSynthesisVoice(language: Self.language(for: text, preferred: Locale.preferredLanguages.first ?? "en"))
         synthesizer.speak(utterance)
+    }
+
+    /// Thai text needs a Thai voice (others skip it); a Thai voice also reads the English words in it.
+    nonisolated static func language(for text: String, preferred: String) -> String {
+        text.unicodeScalars.contains { (0x0E01...0x0E5B).contains($0.value) } ? "th-TH" : preferred
     }
 
     public func pause(_ paused: Bool) {
@@ -742,26 +746,8 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
     public var onCaptureInterrupted: (() -> Void)?
     public var isPhysicalCapsLockAvailable: Bool { capsLockHIDManager != nil }
 
-    private var scope: KeyCaptureScope?
-    private var commandsEnabled = false
-    private var localCommand: ((OabiLocalCommand) -> Void)?
+    var scope: KeyCaptureScope?
     private var held: Set<CGKeyCode> = []
-    private var consumed: Set<CGKeyCode> = []
-    private var deferred: [PendingModifier] = []
-    private var forwardedModifiers: [CGKeyCode: UInt16] = [:]
-    private var lastFlags: UInt64 = 0
-    private var idleCapsLockState: Bool?
-
-    private struct PendingModifier {
-        let physical: CGKeyCode
-        let mapped: UInt16
-        var presses: Int
-    }
-
-    private static let commands: [CGKeyCode: OabiLocalCommand] = [
-        48: .control, 46: .mic, 3: .file, 119: .clipboard, 115: .mute,
-        117: .sas, 121: .disconnect,
-    ]
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var capsLockHIDManager: IOHIDManager?
@@ -849,39 +835,8 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
         restoreLocalCapsLockState()
         scope = nil
         initialCapsLockState = nil
-        consumed.formUnion(held)
-        deferred.removeAll()
-        forwardedModifiers.removeAll()
-        if commandsEnabled {
-            _ = startLocalMonitor()
-            if keyboardRouting.nvdaKey == .capsLock {
-                idleCapsLockState = CapsLockLockState.current()
-            } else {
-                stopCapsLockHIDMonitor()
-                held.remove(Self.capsLockKeyCode)
-                consumed.remove(Self.capsLockKeyCode)
-            }
-        } else {
-            stopCapsLockHIDMonitor()
-            resetPhysicalKeys()
-        }
-    }
-
-    public func setLocalCommandHandler(_ handler: @escaping (OabiLocalCommand) -> Void) {
-        localCommand = handler
-    }
-
-    public func enableLocalCommands(_ enabled: Bool) {
-        commandsEnabled = enabled
-        if enabled && scope == nil {
-            _ = startLocalMonitor()
-            if keyboardRouting.nvdaKey == .capsLock && capsLockHIDManager == nil {
-                idleCapsLockState = CapsLockLockState.current()
-                startCapsLockHIDMonitor(prompt: true)
-            }
-        } else if !enabled && scope == nil {
-            stop()
-        }
+        stopCapsLockHIDMonitor()
+        resetPhysicalKeys()
     }
 
     private func removeMonitors() {
@@ -904,26 +859,13 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
     }
 
     public func updateKeyboardRouting(_ configuration: KeyboardRoutingConfiguration) {
-        let changed = keyboardRouting.nvdaKey != configuration.nvdaKey
         keyboardRouting = configuration
-        if changed && commandsEnabled && scope == nil {
-            if configuration.nvdaKey == .capsLock && capsLockHIDManager == nil {
-                idleCapsLockState = CapsLockLockState.current()
-                startCapsLockHIDMonitor(prompt: true)
-            } else if configuration.nvdaKey != .capsLock {
-                stopCapsLockHIDMonitor()
-            }
-        }
     }
 
     private func resetPhysicalKeys() {
         held.removeAll()
-        consumed.removeAll()
-        deferred.removeAll()
-        forwardedModifiers.removeAll()
         modifierTracker.reset()
         lastHIDCapsLockPressed = nil
-        lastFlags = 0
     }
 
     private func interruptCapture() {
@@ -945,6 +887,7 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
             keyCode: keyCode,
             kind: .init(type),
             flags: event.flags.rawValue,
+            isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
             eventTime: TimeInterval(event.timestamp) / 1_000_000_000
         )
         return consumed ? nil : Unmanaged.passUnretained(event)
@@ -955,6 +898,8 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
             keyCode: CGKeyCode(event.keyCode),
             kind: .init(event.type),
             flags: UInt64(event.modifierFlags.rawValue),
+            // isARepeat raises an exception for flagsChanged
+            isRepeat: event.type == .keyDown && event.isARepeat,
             eventTime: event.timestamp
         )
         return consumed ? nil : event
@@ -962,9 +907,8 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
 
     /// Translates one physical key event and forwards it. Returns whether the
     /// event should be swallowed locally.
-    private func process(keyCode: CGKeyCode, kind: KeyEventKind?, flags: UInt64, eventTime: TimeInterval) -> Bool {
-        guard let kind else { return false }
-        lastFlags = flags
+    func process(keyCode: CGKeyCode, kind: KeyEventKind?, flags: UInt64, isRepeat: Bool, eventTime: TimeInterval) -> Bool {
+        guard let kind, scope != nil else { return false }
         if keyCode == Self.capsLockKeyCode, kind == .flagsChanged {
             return processCapsLockFlagsChanged(eventTime: eventTime)
         }
@@ -985,78 +929,19 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
         }
         let isToggleHotKey = kind != .flagsChanged
             && keyboardRouting.toggleHotKey.matches(keyCode: UInt16(keyCode), modifiers: CGEventFlags(rawValue: flags))
-        return route(physical: keyCode, mapped: mappedKey, pressed: pressed,
-                     flags: flags, isToggleHotKey: isToggleHotKey, time: eventTime)
-    }
-
-    private func isShortcutModifier(_ code: CGKeyCode) -> Bool {
-        code == keyboardRouting.nvdaKey.macCode || code == 58 || code == 61
-    }
-
-    private func route(physical: CGKeyCode, mapped: UInt16, pressed: Bool,
-                       flags: UInt64, isToggleHotKey: Bool, time: TimeInterval) -> Bool {
-        let wasHeld = held.contains(physical)
-        if pressed { held.insert(physical) } else { held.remove(physical) }
-        if consumed.contains(physical) {
-            if !pressed { consumed.remove(physical) }
-            return true
-        }
-
-        let modifiers = CGEventFlags(rawValue: flags)
-        let alt = modifiers.contains(.maskAlternate) || held.contains(58) || held.contains(61)
-        let extra = !modifiers.intersection([.maskControl, .maskShift, .maskCommand]).isEmpty
-        if commandsEnabled, pressed, !wasHeld, alt, !extra,
-           held.contains(keyboardRouting.nvdaKey.macCode),
-           let command = Self.commands[physical] {
-            consumed.insert(physical)
-            if scope == nil, keyboardRouting.nvdaKey == .capsLock, let idleCapsLockState {
-                CapsLockLockState.set(idleCapsLockState)
-            }
-            for code in held.filter({ isShortcutModifier($0) }) {
-                consumed.insert(code)
-                deferred.removeAll { $0.physical == code }
-                if let key = forwardedModifiers.removeValue(forKey: code) {
-                    emit(vkCode: key, pressed: false, isToggleHotKey: false, eventTime: time)
-                }
-            }
-            Task { [weak self] in
-                if let self, self.commandsEnabled { self.localCommand?(command) }
-            }
-            return true
-        }
-
-        guard scope != nil else { return false }
-        if commandsEnabled, isShortcutModifier(physical), pressed, forwardedModifiers[physical] == nil {
-            if let index = deferred.firstIndex(where: { $0.physical == physical }) {
-                deferred[index].presses += 1
-            } else {
-                deferred.append(.init(physical: physical, mapped: mapped, presses: 1))
-            }
-            return true
-        }
-        if pressed || deferred.contains(where: { $0.physical == physical }) { flushModifiers(time: time) }
-        if !pressed { forwardedModifiers.removeValue(forKey: physical) }
-        emit(vkCode: mapped, pressed: pressed, isToggleHotKey: isToggleHotKey, eventTime: time)
+        // The toggle key is still held down from starting control: its repeats must not stop it again.
+        if isToggleHotKey, isRepeat, !held.contains(keyCode) { return true }
+        if pressed { held.insert(keyCode) } else { held.remove(keyCode) }
+        emit(vkCode: mappedKey, pressed: pressed, isToggleHotKey: isToggleHotKey && !isRepeat, eventTime: eventTime)
         return true
-    }
-
-    private func flushModifiers(time: TimeInterval) {
-        for modifier in deferred {
-            forwardedModifiers[modifier.physical] = modifier.mapped
-            for _ in 0..<modifier.presses {
-                emit(vkCode: modifier.mapped, pressed: true, isToggleHotKey: false, eventTime: time)
-            }
-        }
-        deferred.removeAll(keepingCapacity: true)
     }
 
     private func processCapsLockFlagsChanged(eventTime: TimeInterval) -> Bool {
         // The HID monitor reports the real press and release; the flagsChanged
         // event only reflects the local lock toggle, so swallow it.
         if capsLockHIDManager != nil {
-            return scope != nil || consumed.contains(Self.capsLockKeyCode)
+            return true
         }
-        guard scope != nil else { return false }
         // Without Input Monitoring access macOS only reports a lock toggle per
         // press, so the best we can do is a standalone NVDA key tap.
         guard let mappedKey = MacVirtualKeyMapper.windowsVirtualKey(for: Self.capsLockKeyCode, modifierMapping: keyboardRouting.modifierMapping) else {
@@ -1136,24 +1021,16 @@ public final class EventTapKeyCapture: KeyCaptureManaging {
             // Caps Lock belongs to the remote NVDA key while controlling, so undo
             // the lock toggle macOS applied locally.
             restoreLocalCapsLockState()
-            if scope == nil {
-                if consumed.contains(Self.capsLockKeyCode), let idleCapsLockState {
-                    CapsLockLockState.set(idleCapsLockState)
-                } else {
-                    idleCapsLockState = CapsLockLockState.current()
-                }
-            }
         }
 
         // The HID monitor is global; in app-only scope only forward while focused.
-        if scope != .session, NSApp?.isActive != true {
+        if scope == nil || (scope != .session && NSApp?.isActive != true) {
             return
         }
         guard let mappedKey = MacVirtualKeyMapper.windowsVirtualKey(for: Self.capsLockKeyCode, modifierMapping: keyboardRouting.modifierMapping) else {
             return
         }
-        _ = route(physical: Self.capsLockKeyCode, mapped: mappedKey, pressed: pressed, flags: lastFlags,
-                  isToggleHotKey: false, time: ProcessInfo.processInfo.systemUptime)
+        emit(vkCode: mappedKey, pressed: pressed, isToggleHotKey: false, eventTime: ProcessInfo.processInfo.systemUptime)
     }
 
     private func restoreLocalCapsLockState() {
@@ -1293,11 +1170,14 @@ public final class CarbonGlobalHotKeyManager: GlobalHotKeyManaging {
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
     private let hotKeyID = EventHotKeyID(signature: OSType(0x564F5244), id: 1)
+    private var keyCode: CGKeyCode = 0
+    private var ignoring: Task<Void, Never>?
 
     public init() {}
 
     public func register(hotKey: ToggleHotKey) {
         unregister()
+        keyCode = CGKeyCode(hotKey.keyCode)
         displayName = hotKey.displayName
         var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let callback: EventHandlerUPP = { _, event, userData in
@@ -1314,11 +1194,23 @@ public final class CarbonGlobalHotKeyManager: GlobalHotKeyManaging {
                 &hotKeyID
             )
             guard status == noErr, hotKeyID.id == manager.hotKeyID.id else { return noErr }
-            manager.onToggleRequested?()
+            if manager.ignoring == nil { manager.onToggleRequested?() }
             return noErr
         }
         InstallEventHandler(GetApplicationEventTarget(), callback, 1, &eventType, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
         RegisterEventHotKey(hotKey.keyCode, hotKey.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &hotKeyRef)
+    }
+
+    public func ignoreUntilReleased() {
+        ignoring?.cancel()
+        ignoring = Task { [weak self, keyCode] in
+            // at most 10 s, so a key state that is never cleared can't disable the hot key
+            for _ in 0..<200 where !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+                if !CGEventSource.keyState(.hidSystemState, key: keyCode) { break }
+            }
+            if !Task.isCancelled { self?.ignoring = nil }
+        }
     }
 
     public func unregister() {

@@ -16,6 +16,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: swift build
       - run: swift test
+      - name: Import the app's signing certificate
+        if: env.MAC_SIGN_P12 != ''
+        env:
+          MAC_SIGN_P12: ${{ secrets.MAC_SIGN_P12 }}
+          MAC_SIGN_PASSWORD: ${{ secrets.MAC_SIGN_PASSWORD }}
+        run: bash scripts/import_signing_cert.sh
       - run: ./scripts/build_app.sh
       - name: Package the universal app
         run: |

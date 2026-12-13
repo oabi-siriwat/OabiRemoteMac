@@ -61,6 +61,7 @@ public final class RemoteSessionController: ObservableObject {
     private var closing = false
     private var lostWhileControlling = false
     private var announcedTLSFailure = false
+    private var announcedConnectFailure = false
     private var privacyByPeer: [Int: OabiPrivacy] = [:]
     private var reportedPrivacy: OabiPrivacy?
     private var playback: OabiVoiceDirection?
@@ -116,7 +117,6 @@ public final class RemoteSessionController: ObservableObject {
         }
         self.keyCapture.onKeyEvent = { [weak self] event in self?.forwardCaptured(event) }
         self.keyCapture.onCaptureInterrupted = { [weak self] in self?.releaseKeys() }
-        self.keyCapture.setLocalCommandHandler { [weak self] command in self?.localCommand(command) }
         self.globalHotKeyManager.onToggleRequested = { [weak self] in self?.toggleControl() }
         updateKeyboardRouting()
         self.globalHotKeyManager.register(hotKey: settings.globalToggleHotKey.hotKey)
@@ -200,6 +200,7 @@ public final class RemoteSessionController: ObservableObject {
         keyChecked = false
         lostWhileControlling = false
         announcedTLSFailure = false
+        announcedConnectFailure = false
         announce("connecting")
         linkGeneration += 1
         let generation = linkGeneration
@@ -243,7 +244,6 @@ public final class RemoteSessionController: ObservableObject {
         reconnectTask = nil
         joinDeadline?.cancel()
         joinDeadline = nil
-        keyCapture.enableLocalCommands(false)
         keyCapture.stop()
         snapshot.keyCaptureActive = false
         releaseKeys()
@@ -279,9 +279,9 @@ public final class RemoteSessionController: ObservableObject {
         guard activeConfiguration != nil, !closing, snapshot.phase != .reconnecting || joinDeadline != nil else { return }
         let joined = isJoined
         let controlling = snapshot.phase == .controlling
+        let micWasOn = micOn
         if controlling { lostWhileControlling = true }
         stopControl(announce: false)
-        keyCapture.enableLocalCommands(false)
         linkGeneration += 1
         let generation = linkGeneration
         pending.removeAll()
@@ -298,9 +298,13 @@ public final class RemoteSessionController: ObservableObject {
             announcedTLSFailure = true
             announce("tls_failed")
         } else if controlling {
-            announce("computer_left")
+            announceText(Self.withMicOff("computer_left", micWasOn))
         } else if joined {
-            announce("reconnecting")
+            announceText(Self.withMicOff("reconnecting", micWasOn))
+        } else if !keyChecked, !announcedTLSFailure, !announcedConnectFailure {
+            // never joined yet: say once that it does not work, the retries after that are silent
+            announcedConnectFailure = true
+            announce("mac_connect_failed")
         }
         reconnectTask?.cancel()
         reconnectTask = Task { [weak self, transport] in
@@ -434,9 +438,6 @@ public final class RemoteSessionController: ObservableObject {
         joinDeadline?.cancel()
         joinDeadline = nil
         snapshot.phase = .connected
-        // No NVDA+Option chords on the Mac (the user, 2026-11-28): the commands live in the
-        // Remote menu; F12 / Control+Command+` stays the only key that switches control.
-        keyCapture.enableLocalCommands(false)
         var seen: Set<Int> = []
         snapshot.peers = payload.clients.filter { $0.id >= 0 && seen.insert($0.id).inserted }
         fileJobs = OabiFileJobs(secret: configuration.key, send: { [weak self] in self?.enqueue($0) },
@@ -493,6 +494,7 @@ public final class RemoteSessionController: ObservableObject {
         privacyByPeer.removeValue(forKey: id)
         fileJobs?.peerLeft(id)
         play(.peerLeft)
+        let micStopped = applyPrivacy(announceMic: false)
         if peer.connectionType == .slave, !hasComputer {
             departureGeneration += 1
             let token = departureGeneration
@@ -500,16 +502,23 @@ public final class RemoteSessionController: ObservableObject {
                 stopControl(announce: false)
                 lostWhileControlling = true
                 textSpeaker.stop()
-                announce("computer_left")
+                announceText(Self.withMicOff("computer_left", micStopped))
             } else {
+                if micStopped { announce("mic_off") }
                 Task { [weak self] in
                     try? await Task.sleep(for: .seconds(3))
                     guard let self, self.departureGeneration == token, self.isJoined, !self.hasComputer else { return }
                     self.announce("computer_left")
                 }
             }
+        } else if micStopped {
+            announce("mic_off")
         }
-        applyPrivacy()
+    }
+
+    /// One announcement: a second one would cut the first off in VoiceOver.
+    private static func withMicOff(_ key: String, _ micStopped: Bool) -> String {
+        OabiText.get(key) + (micStopped ? " " + OabiText.get("mic_off") : "")
     }
 
     private func computerReturned() {
@@ -526,13 +535,18 @@ public final class RemoteSessionController: ObservableObject {
         }
     }
 
-    private func applyPrivacy() {
-        guard let configuration = activeConfiguration, let room else { return }
+    /// Returns whether this turned the microphone off.
+    @discardableResult
+    private func applyPrivacy(announceMic: Bool = true) -> Bool {
+        guard let configuration = activeConfiguration, let room else { return false }
+        let micWasOn = micOn
         let before = effectivePrivacy
         let negotiated = !snapshot.peers.isEmpty && snapshot.peers.allSatisfy { privacyByPeer[$0.id] != nil }
         effectivePrivacy = negotiated ? configuration.privacy.combine(Array(privacyByPeer.values)) : .control
+        let micStopped = micWasOn && !micAvailable
         if !micAvailable {
             stopVoice()
+            if micStopped, announceMic { announce("mic_off") }
         } else if playback == nil {
             let id = UUID()
             voicePlaybackID = id
@@ -552,6 +566,7 @@ public final class RemoteSessionController: ObservableObject {
                 announce("connection_privacy", effectivePrivacy.label)
             }
         }
+        return micStopped
     }
 
     public func toggleMicrophone() async {
@@ -648,8 +663,13 @@ public final class RemoteSessionController: ObservableObject {
             }
         } else if let status, status.phase == .prompt, previous?.id != status.id {
             filePicker?.cancel(nil)
+            let controlling = snapshot.phase == .controlling
             stopControl(announce: false)
             dialog = .receive(status)
+            bringToFront()
+            // the keys are back on this Mac, maybe in another app: say both in one announcement
+            announceText((controlling ? OabiText.get("mac_controlling_local") + ". " : "")
+                         + OabiText.get("mac_file_incoming", status.name))
         }
     }
 
@@ -672,18 +692,23 @@ public final class RemoteSessionController: ObservableObject {
         if snapshot.keyCaptureScope == .session {
             snapshot.accessibilityTrusted = permissionChecker.isTrusted(prompt: true)
             guard snapshot.accessibilityTrusted else { announce("mac_accessibility_needed"); return }
-        } else if let app = NSApp {
-            app.activate(ignoringOtherApps: true)
-            if let window = app.keyWindow ?? app.windows.first {
-                window.makeKeyAndOrderFront(nil)
-                window.makeFirstResponder(nil)
-            }
+        } else {
+            bringToFront()?.makeFirstResponder(nil)
         }
         snapshot.keyCaptureActive = keyCapture.start(scope: snapshot.keyCaptureScope)
         guard snapshot.keyCaptureActive else { announce("mac_capture_failed"); return }
         snapshot.phase = .controlling
         announce("controlling")
         if nvdaKey == .capsLock && !keyCapture.isPhysicalCapsLockAvailable { announce("mac_input_monitoring_needed") }
+    }
+
+    @discardableResult
+    private func bringToFront() -> NSWindow? {
+        guard let app = NSApp else { return nil }
+        app.activate(ignoringOtherApps: true)
+        let window = app.keyWindow ?? app.windows.first
+        window?.makeKeyAndOrderFront(nil)
+        return window
     }
 
     private func stopControl(announce shouldAnnounce: Bool) {
@@ -696,9 +721,7 @@ public final class RemoteSessionController: ObservableObject {
     }
 
     /// Runs one of the Remote menu's commands.
-    public func run(_ command: OabiLocalCommand) { localCommand(command) }
-
-    private func localCommand(_ command: OabiLocalCommand) {
+    public func run(_ command: OabiLocalCommand) {
         switch command {
         case .control: toggleControl()
         case .mic: Task { await toggleMicrophone() }
@@ -715,6 +738,7 @@ public final class RemoteSessionController: ObservableObject {
         guard snapshot.phase == .controlling, !closing else { return }
         if event.isToggleHotKey, event.pressed,
            !activeKeys.contains(where: { $0.vkCode == nvdaKey.windowsCode || $0.vkCode == 0x14 }) {
+            globalHotKeyManager.ignoreUntilReleased()
             // Avoid tearing down an event tap inside its C callback.
             Task { self.stopControl(announce: true) }
             return
@@ -759,10 +783,6 @@ public final class RemoteSessionController: ObservableObject {
     public func sendCtrlAltDelete() async {
         guard hasComputer, !closing else { announce("no_computer"); return }
         enqueue(.sendSAS)
-    }
-
-    public func sendPing() async {
-        if isJoined && !closing { enqueue(.ping(.init())) }
     }
 
     public func speakDiagnostic(_ text: String) { announceText(text) }

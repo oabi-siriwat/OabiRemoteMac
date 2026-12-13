@@ -46,6 +46,7 @@ final class OabiVoiceDirection: @unchecked Sendable {
     private var recovered: [[Int16]] = []
     private var scheduled = 0
     private var playbackGeneration = 0
+    private var playbackRetry = PlaybackRetry()
 
     init(key: String, room: String, capture: Bool, muted: Bool = false, failed: @escaping @Sendable () -> Void) {
         self.key = key
@@ -94,6 +95,7 @@ final class OabiVoiceDirection: @unchecked Sendable {
         let attempt = generation
         let options = NWProtocolTCP.Options()
         options.noDelay = true
+        options.detectDeadLink()
         let socket = NWConnection(host: "oabi.net", port: 6838, using: NWParameters(tls: nil, tcp: options))
         tcp = socket
         socket.stateUpdateHandler = { [weak self] state in
@@ -243,14 +245,20 @@ final class OabiVoiceDirection: @unchecked Sendable {
                 }
             } else if !muted {
                 if engine?.isRunning != true {
+                    guard time >= playbackRetry.next else { return }
                     clearPlayback()
                     stopEngine()
                     try openPlayback()
+                    playbackRetry = PlaybackRetry()
                 }
                 schedulePlayback()
             }
         } catch {
-            audioFailed()
+            if capture {
+                audioFailed()
+            } else if playbackRetry.failed(at: time) {
+                failed()
+            }
         }
     }
 
@@ -422,6 +430,20 @@ final class OabiVoiceDirection: @unchecked Sendable {
     private func audioFailed() {
         shutdown()
         if !isStopping { failed() }
+    }
+}
+
+/// Opening the speakers can fail for a moment while the output device changes (headphones plugged in or out),
+/// so it is tried again every second; the user is told once, after three failures in a row.
+struct PlaybackRetry {
+    private(set) var next = 0.0
+    private var failures = 0
+
+    /// Returns true when the user should be told.
+    mutating func failed(at time: Double) -> Bool {
+        next = time + 1
+        failures += 1
+        return failures == 3
     }
 }
 
